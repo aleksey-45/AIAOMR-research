@@ -1,0 +1,19 @@
+build/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+out/
+*.log
+*.tmp
+.DS_Store
+
+# 内部语料、truth、V 帧、内部模型权重不入库
+data/internal/
+models/internal/
+
+# 第三方论文 PDF 只作本地阅读，不入库
+literature/papers/*.pdf
