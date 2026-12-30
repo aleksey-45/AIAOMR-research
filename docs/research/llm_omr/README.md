@@ -55,4 +55,4 @@
 - 外部口径（朋友实测，非我们控制）：**GPT-6.3 Astra 在这 3 页上约 2 分钟，含启动时间**；模型参数、分辨率、输出格式、启动占比未知。
 - 我们的 AIAOMR 实测：3 次独立运行，**1.62 / 1.50 / 1.59 s 总 wall（含进程启动）**，均值 1.57s ≈ 0.52s/页；输出 65 measures / 480 pitched notes / 4 rests / 1 tie；lossy：repeat_count_defaulted×2、barline×3、repeat_unrepresented×14。
 - 若按 120s 对 1.57s 粗算，AIAOMR 快约 **76×**；这只是两次实测的粗对照，不是受控 benchmark；LLM 的启动时间未拆分。
-- 命令（`--class P --until write --write-tracks all --musicxml --no-review --json --dump --dump-level eval`）与输出保存在 [`kletka_aiaomr_timing/`](kletka_aiaomr_timing/)：`timing.json`、3 次 `run*.log`、`kletka.gp`、`kletka.musicxml`。
+- 命令（`--class P --until write --write-tracks all --musicxml --no-review --json --dump --dump-level eval`）与输出保存在 `kletka_aiaomr_timing/`：已入库文件见 [`timing.json`](kletka_aiaomr_timing/timing.json)、`kletka.gp`、`kletka.musicxml`（本地 `run*.log` 因 `.gitignore` 的 `*.log` 规则未入库）。

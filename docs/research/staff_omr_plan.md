@@ -33,8 +33,7 @@
 
 ## 2. 与 AIAOMR 的关系与 workspace
 
-- **本目录只放 planning docs**（本文件和 outline）。
-- **实验代码、特征表、预测、图、外部系统 wrapper 放独立 workspace**（后续创建）；通过只读的 AIAOMR 快照/dump 获取输入，不在 AIAOMR 产品树里堆实验脚本与大 JSON。
+- **研究仓即原独立 workspace（2026-12-29 迁移后更新，2026-12-30 修订）**：本文件与 outline 等计划文档放本仓 `docs/research/`；**实验代码、特征对齐脚本、外部系统 wrapper 放本仓 `tools/training/`**（staff 任务目录开工时建，如 `tools/training/staff_verifier/`，与印刷数字共享 `tools/training/common/`）；原始特征表、预测、图与中间产物只写本仓 `build/tmp/training/`（git 忽略），不在产品仓树里堆实验脚本与大 JSON，也不在 `docs/research/` 放实验脚本。
 - AIAOMR 侧唯一的实验性改动（若需要）：**候选导出**（只读 dump，不改判定）；可放实验分支或单独的 export patch。产品主线保持可复现。
 - **基线冻结**：在开始任何 classifier 实验前，记录并保存
   - commit + exe sha256；

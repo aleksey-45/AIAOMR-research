@@ -6,7 +6,7 @@
 
 ## 0. 一句话目标
 
-做一篇 6–8 页的小论文（或作为后续 umbrella paper 的“印刷数字”符号族）：在 P/V 乐谱的**所有印刷数字**上——TAB 品数、印刷小节号、多小节休止计数等，拍号排除，X 作为正类——统一标签、归一化与候选口径，比较**模板/原型、经典机器学习与 CNN**，分析 acquisition/source shift、hard negatives、拒认/校准与 accuracy–cost Pareto，并回答“不同来源统一池化训练是否值得”。
+做一篇 6–8 页的小论文（或作为后续 umbrella paper 的“印刷数字”符号族）：在 P/V 乐谱的**所有印刷数字**上——TAB 品数、印刷小节号、多小节休止计数等，拍号排除，X 作为第 11 类正类与 0–9 统一训练/评测——统一标签、归一化与候选口径，比较**模板/原型、经典机器学习与 CNN**，分析 acquisition/source shift、hard negatives、拒认/校准与 accuracy–cost Pareto，并回答“不同来源统一池化训练是否值得”。
 
 工作标题（独立论文）：
 
@@ -21,8 +21,8 @@
 ### 在范围内
 
 - **印刷数字统一任务**：P/V 中有 truth 的单元；来源包括 TAB 品数、实际印刷小节号、多小节休止计数，以及（若有 truth/可复核）其他印刷数字；**拍号排除**（走独立 `timesig_digits` 路径）。
-- **X/闷音为正类**：不是数字但属于真实符号；单独统计 recall/precision，不能进 `other` 负类。若首版样本不足，可保留现有 X 门控并单独评估，但不得把它当负样本。
-- **统一训练 vs 分源训练**：同一标签空间（0–9；X 若并入统一模型则为其一类）与同一归一化/分类器；来源只作元数据/采样/分析，不作为默认真值泄漏。
+- **X/闷音为第 11 类正类（owner 2026-12-30 已拍板）**：X 与 0–9 一起训练、一起计入 11 类主指标（如 macro-F1），同时单独报 `X` 的 recall/precision 作分层诊断；X 是真实符号正类，**绝不能进 `other` 负类**。不再保留“首版只做 0–9”的备选。
+- **统一训练 vs 分源训练（owner 2026-12-30 拍板）**：固定标签空间为 **`0–9 + X` 共 11 类**（`class_order` 索引 0..9 为数字、索引 10 为 `X`）与同一归一化/分类器训练目标，**所有来源一个模型一起训**。来源分析只按 **`source_group`（`tab` / `non_tab`）二分**做分层评估与组平衡对照（细 `source` 字符串保留作元数据，但 `source_group` 与 `source` **都不作为模型输入特征**）；train/holdout **按 unit 切分**（同一 unit 内所有来源进同一侧）。
 - **获取链/来源偏移**：复用 staff 计划的 C0–C4 条件（低清、压缩、模糊/对比度、线/笔画变化）+ 自然 P/V；对数字同样做受控版本，truth 坐标映射。
 - **候选/字形级验证与拒认**：真数字 vs 非符号候选；`other` 类、校准 score/margin、abstain、hard negatives。
 - **模型族**：模板/原型基线（B0）；经典模型；CNN 单独成组；accuracy–cost / label-budget Pareto。
@@ -30,7 +30,7 @@
 
 ### 非目标（本小论文不做）
 
-- 不重新标注全部 34 个 P/V 单元；当前以有 truth 的 16 个单元（P 14 + V 2）为主，其他单元只作 external smoke/dev。
+- 不篡改、不重造产品 truth；但**候选提取覆盖全部正式 P/V 单元（36 个：P 27 + V 9；2026-12-30 新增 `V/bass/nan_hai`、`V/bass/tokyo_flash` 两个 dev-only 无 truth 单元），不依赖 truth**。后续进入有标签主指标训练/评估的样本必须带 truth 对齐或人工二审确认的标签：无 truth 单元样本须先经人工标注/二审赋标才可入表（纳入比例与规则在 `PREREG.md` 写死），未贴标候选本身不冒充有标签数据。
 - 不把拍号、休止、符头、括号、符干等塞进数字分类器；它们属于各自任务/独立 workstream。
 - 不做整页端到端 SOTA 比较；外部系统（Audiveris/homr/oemer）仅作 staff-only 参考。
 - 不重新做一套候选分割；候选生成仍由各层现有/可审计的路径提供。
@@ -40,7 +40,7 @@
 ## 2. 与 AIAOMR、staff 计划的关系
 
 - **这是第二个 workstream**：staff 论文“Acquisition-Aware Staff Symbol Verification”保持自己的范围、数据和 8 模型名册，不因本计划改标题/表格。本计划先独立推进；是否合并成 umbrella paper，等两边结果出来再决定。
-- **共享协议**：C0–C4 获取条件、truth 对齐/positive-negative-uncertain 定义、unit-level 划分、8 模型 + CNN 单列、3 seeds、accuracy–cost Pareto、hard-negative taxonomy。
+- **共享协议**：C0–C4 获取条件、truth 对齐/positive / `other` / 数字残片（`digit_fragment`）定义、unit-level 划分、8 模型 + CNN 单列、3 seeds、accuracy–cost Pareto、hard-negative taxonomy。
 - **共享代码/数据规范**：训练按 [training_spec.md](../spec/training_spec.md)；运行时不依赖 Python/sklearn；候选导出调用层内同一路径；报告拆开，论文可后续整合。
 - **基线冻结**：开始训练/评测前记录 commit、exe sha256、config/阈值、truth 与 candidate export；当前工作树未提交内容不进入冻结；任何产品改动另立 commit。
 - **workspace**：研究文档留 `docs/research/`；训练脚本/清单进 `tools/training/printed_digits/`；原始特征/模型/CV/图只写 `build/tmp/training/printed_digits/`。
@@ -60,7 +60,7 @@
 - **H2**：在 13k 级 P 数据上，线性/浅层模型可能已接近 CNN；CNN 只有在多字体/合成增强/数据量或退化覆盖显著增加时才稳定胜出。
 - **H3**：池化多来源能增加字体/字形多样性、帮助 V 与稀有类，但 TAB 数量占绝对优势；若不做 source 平衡，小节号/计数几乎不会被模型学到。
 - **H4**：hard negatives 并非都能从字形区分；上下文/几何可拒的负样本应留在候选层，字形 `other` 只负责形状上可分的那部分。
-- **H5**：X 若被当负类或与数字混评，会伤害真实系统的 mute 行为；X 必须是正类/独立评估。
+- **H5**：把 X 作为第 11 类正类与 0–9 统一训练（相对把 X 排除在模型外、误标为负类或候选层漏采），能保持 X 的独立 recall/precision 且不损害数字主指标；若把 X 当负类或与其余碎片混作一类，会伤害真实系统的 mute 行为。
 
 ## 4. 数据与标签
 
@@ -74,13 +74,16 @@
 | 多小节休止计数 | `multi_rest_counts > 1` 的 cell | P 16 个/约 19 逻辑数字；V 4 个/约 7 逻辑数字；实际 glyph `[TBD]` | 量很小，需真实导出 |
 | 其他印刷数字（重复计数等） | 若 truth 可对齐 | `[TBD]` | 先盘点再决定纳入 |
 
+> **2026-12-30 数量与候选口径核实更正**：上表 13,227 / 1,166 是按 `len(str(fret))` 对 `expected/measure.json` 直接求和的“truth 字符上界”（已精确复现），但 `gp7_truth.py` 与 `load_measure_truth_json` 未透传 `dead`/`Muted`，把 X 音符的 `fret` 也拆成了数字字符。16 个有 truth 单元中真实 X（JSON `dead` 或 GPIF `Muted`）共 **598 个位置**（吉他 `plan_b` 335、Bass P 261、V 2），扣除 X 后非 X 数字字符上界实为 **P 12,503、V 1,164**（V 的 `0` 为 18 而非 20）。此外产品 `--dump-training-glyphs` 已支持在**不依赖 truth** 的情况下提取全部非括号候选；2026-12-30 已对全部 **34 个正式 P/V 单元**完成首轮 TAB 候选提取（34/34 成功，共 **19,552 个未标注 TAB 候选**，产品 commit `d0a1d169`）——这是未贴标候选数，实际入模型的 0–9/X 标签数待下一阶段标签对齐与二审实测。
+
 粗估（每系统首个印刷号 + 多小节计数）实际小节号/计数 glyph：**P 约 140、V 约 33**，需导出确认。当前有 truth 的 16 单元之外（P/piano、P/clarinet、V dev-only 等）没有 measure/skeleton truth；要纳入“全 P/V”需先补 truth。
 
 ### 4.2 标签定义
 
 - **positive**：候选/字形与 truth 数字一致（0–9；X 若纳入为正类）；两位数按单字形。
 - **negative / `other`**：真实候选分布中、truth 覆盖内、不匹配任何真数字/真符号、形状上可分且确实进入分类器的非符号片段；上下文/几何可拒的负样本不进 `other`。
-- **uncertain**：truth 未覆盖、对齐歧义、破损/半字符、无法拆分、X 归属不明；排除训练/主指标并计数。
+- **digit_fragment（数字残片，2026-12-30 晚由 uncertain 更名）**：被截断、缺笔、只剩一部分的数字字形；排除训练/主指标，也不进 `other` 负样本；不再设 `uncertain` 分区，所有候选最终由人类复核落到确定标签。
+- 原 `uncertain` 的 truth 未覆盖/对齐歧义/粘连等问题按“能定则定”处理：完整非数字归 `other`，残缺字形归 `digit_fragment`，一时判断不了暂放 `deferred` 但最终要定。
 - **hard-negative**：按类型预先定义，再从阈值放松/弱模板 baseline 的**false accepts** 中按规则抽样；用 truth/人工复核，不能把误判真数字当负类。
 - 标签来自 truth/人工；**禁止用旧模型预测当标签**；X/拍号/休止/符头等真实符号不得标负。
 
@@ -106,7 +109,7 @@
 | Natural | 现有 P/V（scan/export/video） | 真实域；V 单独报 |
 
 - 所有条件保留 truth 坐标映射；同一页面多条件版本只在同一个 split；正式参数先 pilot 再冻结。
-- 若数字来源（小节号/计数）在退化后不可检测，记录为 missing/uncertain，不硬补标签。
+- 若数字来源（小节号/计数）在退化后不可检测，记录为 missing / 不可判读（不硬补标签）；不设 uncertain 标签。
 
 ## 6. 方法、特征、指标与 Pareto
 
@@ -128,21 +131,22 @@
 
 - 所有模型同候选/同 truth/同 splits/同标准化/同调参预算/3 seeds；每个模型都调参，RF/MLP 不作稻草人。
 - 特征组：raw 归一化画布（16×24/24×32/32×48 对照）、HOG、template/prototype scores；上下文/几何特征只作消融/拒认对照，不与纯字形混淆。
-- 类别权重/source-balanced sampling 的配置预先定义；池化是默认训练设置，分源对照作为消融。
+- 类别权重/source-balanced sampling 的配置预先定义；自然池化（全部样本等权）是默认训练设置，`source_group` 组平衡加权（训练折内计算 `tab`/`non_tab` 两组 `sample_weight`）与分源对照作为预设消融。
+- 跨来源相似性与池化统计方法（预先冻结进 PREREG）：① **Domain AUC**（冻结 16×24 特征上训练简单 LR 域判别器区分 `tab` vs `non_tab`，unit 级 CV；接近 0.5 支持“高度相似、无需复杂分组”的判断）；② **自然池化 vs 组平衡加权**消融；③ 置信区间用**按 unit cluster bootstrap**（不按单字 bootstrap），极小样本格用 Wilson 区间或只报描述统计并标探索性。
 - CNN 若纳入，必须与经典模型同划分、同输入归一化、可比的调参预算；训练资源/轮数记录，不能只跑一个未调 CNN 就下结论。
 
 ### 6.2 指标
 
 - 字符/字形层：per-digit recall、macro-F1、accuracy、5/6/6/8/0/4/9 混淆；X 单独 recall/precision。
 - 拒认：`other` 接受/拒绝、accepted precision、coverage、abstain、AUROC/AUPRC（按负样本类型与来源）；hard-negative 拒绝率。
-- 分来源：TAB / 小节号 / 计数；P / V；acquisition condition。
+- 分层报告：主表按 `source_group`（`tab` / `non_tab`）两组分别报 macro-F1 与样本量 `n`（主指标仍是合并 11 类 macro-F1），细 `source` 仅作补充诊断；另报 P / V 与 acquisition condition 分层。
 - 端到端：note/小节/F1、印刷号/计数门（避免字形提升不转化为整谱收益）。
 - 成本：推理延迟、模型体积/参数量、训练成本/label budget；定义 Pareto dominance（成本低且精度高；至少一项严格）。
 - **Primary endpoint**：`[TBD after pilot]`（建议候选：clean holdout macro-F1；open-set 的 accepted precision@目标 coverage 或 recall@FP budget）。其余为 secondary，不用 test 选主端点。
 
 ## 7. 实验执行顺序与里程碑
 
-- **M-1（先做）**：实际 glyph 导出/盘点：TAB（已有）、小节号、计数、X、其他印刷数字；确认逻辑 `printed` 不是样本；导出 source/unit/P-V/bbox/label；初算每类/每单元计数。
+- **M-1（分两步）**：**M-1a 候选提取（产品侧 TAB 与非 TAB 宽版导出均已实现，见 [product-research.md](../contracts/product-research.md) §2）**——用产品只读 `--dump-training-glyphs` 在全部 36 个正式单元同时导出 TAB 非括号单字与 skeleton 宽版五细源（`multi_rest_count`/`printed_measure`/`tempo`/`repeat_ending`/`tuplet`）单字候选（不依赖 truth，见 [printed_digits/README.md](../../tools/training/printed_digits/README.md)）；**M-1b 标签与二审（下一阶段）**——先按 unit 锁定 holdout 名单再洗标签：truth 对齐预标（TAB 先读原始 `dead`/`Muted` 把 X 从数字标签分离；非 TAB 对齐实际印出字形而非逻辑 `printed`）+ 人工标注与二审复核，预先写死 `repeat_ending` 中反复 `x` 的归属规则，产出 `labels/` 与按 `source_group`/单元/类别的实测计数。
 - **M0**：标签/负样本/hard-negative 抽样与人工复核；冻结 split、PREREG、baseline commit/exe/config；先定主端点与停止规则。
 - **M1（pilot）**：当前模板 B0 + 简单经典模型在 clean + C1–C4 上跑一轮，确认 acquisition 是否制造 headroom；调整条件强度后冻结。
 - **M2（经典模型）**：9 个经典模型 + 特征/分辨率/数据量学习曲线 + source 池化/加权/分源对照；输出 Pareto 与 per-source 表。
@@ -192,7 +196,7 @@
 
 ## 12. 实验前待定项
 
-1. X 是否纳入统一模型第 10 类，还是保留现有 X 门控（推荐：样本足够则纳入；否则保留但单独评估；绝不作负类）。
+1. **已决定（2026-12-30，owner）**：X 纳入统一模型，与 0–9 组成 **`0–9 + X` 共 11 类**一起算一起训练（X 下标 `10`，与产品 `kMuteLabel=10` 对齐；原文“第 10 类”系算术笔误，0–9 本身已是 10 类）。X 是正类，绝不进 `other`。
 2. 小节号/计数的实际 glyph 数量与可用标签；若过少，是否只作辅助/外验。
 3. 主端点选择（clean macro-F1 vs open-set accepted precision/coverage）。
 4. CNN 名册数量与训练预算；是否包含公开字体预训练。

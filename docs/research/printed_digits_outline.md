@@ -61,10 +61,10 @@
 
 ### 3.1 Task definition
 
-- 输入：来自各层候选路径的数字/非数字 glyph（归一化画布、可选 HOG/模板分数）；输出 0–9、X（若纳入）或 `other`/abstain。
-- 来源：TAB 品数、实际印刷小节号、多小节休止计数（及其他可对齐印刷数字）；**拍号排除**；X 为正类。
+- 输入：来自各层候选路径的数字/非数字 glyph（归一化画布、可选 HOG/模板分数）；统一分类输出 **`0–9 + X` 共 11 类**（`class_order` 索引 10 = `X`，另可配校准后的 abstain/拒认机制；拍号排除，`X` 绝不进 `other`）。
+- 来源：TAB 品数与 X，加上非 TAB 宽版候选（实际印刷小节号 `printed_measure`、多小节计数 `multi_rest_count`、tempo 数字 `tempo`、反复/房号文字带 `repeat_ending`、三连音宽邻域 `tuplet`）；分析时 `source_group` 只分 **`tab` / `non_tab`** 两组（细 `source` 仅元数据，不作输入特征）；**拍号排除**；`0–9 + X` 11 类统一训练，X 为正类。
 - 评价两层：字形/候选级（主）；端到端 note/小节/计数（验证转化）。
-- 标签：positive（truth 匹配）；negative/`other`（truth 覆盖内不匹配、形状可分、进入分类器）；uncertain（未覆盖/歧义/破损）；hard negatives 按类型预定义。
+- 标签：positive（truth 匹配）；negative/`other`（truth 覆盖内不匹配、形状可分、进入分类器）；`digit_fragment`（数字残片：残缺数字字形，不进正类/主指标/负样本；2026-12-30 晚由 uncertain 更名）；hard negatives 按类型预定义。
 
 ### 3.2 Data
 
@@ -80,6 +80,7 @@
 
 - 来源/truth 限制：当前有 measure/skeleton truth 的 16 单元；P/piano、P/clarinet、V dev-only 等暂无 truth；不混入主表。
 - P/V 分开报；V 的 0/7/9 少量（初算 20/5/12）→ 限制。
+- 数量口径更正（2026-12-30）：上表 TAB 初算 13,227/1,166 是把 `expected/measure.json` 全部 `fret`（含未透传 `dead` 的 X）当数字字符的旧上界；扣掉 X 后非 X 数字字符上界为 P 12,503 / V 1,164。当前已完成全部 36 个正式 P/V 单元（P 27 + V 9；含 2026-12-30 新增的 2 个无 truth V 单元）的无 truth 依赖全来源候选提取（59,578 个未标注候选，其中 TAB 20,803、有效池 59,416），进入训练的实际各类标签数待标签对齐与二审后实测填入结果占位处。
 
 ### 3.3 Splits & acquisition
 
@@ -89,7 +90,7 @@
 
 ### 3.4 X / `other` / negative protocol
 
-- X 是正类，单独 recall/precision；绝不进 `other`；拍号/休止/符头/括号不作为数字负类。
+- X 是第 11 类正类，与 0–9 一起训练并计入 11 类合并指标，同时单独报 `X` recall/precision；绝不进 `other`；拍号/休止/符头/括号不作为数字负类。
 - `other` 负样本来自 truth 对齐的真实非符号候选 + 降阈值/弱模板 baseline 的 false accepts（hard negatives）；真数字误判是 hard positive，不标负；上下文可拒的负样本留在候选层。
 - 测试负样本独立标注；不参与 mining；按类型报告（残片/噪声/粘连/括号段等）。
 
@@ -118,7 +119,7 @@
 ### 4.2 Features & calibration
 
 - 原始归一化画布（16×24/24×32/32×48 对照）、HOG、template/prototype scores；上下文/几何特征仅拒认消融。
-- 池化默认；source-balanced/加权/分源作为对照；source/unit/P-V 作元数据。
+- 自然池化（全部样本等权一起训）为默认；`source_group` 组平衡 `sample_weight` 加权与分源作预设消融；`source_group`/`source`/unit/P-V 仅作分层统计元数据（不进特征），按 unit 切分；附 Domain AUC 域判别检验与按 unit cluster bootstrap CI。
 - 概率与拒认：LR/MLP/RF/GBDT 概率；SVM/kNN 做 Platt/isotonic 或 decision-score 校准；`other` 类 + abstain 双闸；阈值在训练折选。
 
 ### 4.3 Pareto & statistics

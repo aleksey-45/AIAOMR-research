@@ -15,5 +15,19 @@ out/
 data/internal/
 models/internal/
 
+# 公开/合成数据集下载缓存、字体二进制与中间模型/特征缓存不入库
+data/public/
+*.ttf
+*.otf
+*.ttc
+*.otc
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.npz
+
 # 第三方论文 PDF 只作本地阅读，不入库
 literature/papers/*.pdf

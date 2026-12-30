@@ -1,0 +1,4 @@
+# Data-preparation stage deps (lightweight: contact sheets + tests + lint).
+pillow>=10.2,<13
+pytest>=8.0,<10
+ruff>=0.6,<1
