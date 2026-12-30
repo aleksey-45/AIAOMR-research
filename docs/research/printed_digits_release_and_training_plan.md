@@ -1,6 +1,6 @@
 # 印刷数字数据集：发布、清洗与桶设计
 
-日期：2026-12-31  状态：首轮发布包已生成（待上传）；训练标签仍待 truth 审计与二审。当前快照：候选 35,598、首轮标签 35,010（正类 28,976 + `other` 5,937 + `digit_fragment` 97）、`excluded_nondigit` 587、`excluded_timesig` 1；manifest sha256 `b486a16c…`（`review/state/summary.md`，2026-12-31 00:06）。
+日期：2026-12-31  状态：首轮发布包已发布（GitHub Release `dataset-2026-12-31`）；训练标签仍待 truth 审计与二审。当前快照：候选 35,598、首轮标签 35,010（正类 28,976 + `other` 5,937 + `digit_fragment` 97）、`excluded_nondigit` 587、`excluded_timesig` 1；manifest sha256 `b486a16c…`（`review/state/summary.md`，2026-12-31 00:06）。
 
 ## 0. 命名与标识
 
@@ -72,8 +72,8 @@
 - [x] 确认发布快照 manifest 哈希与 `review/state/summary.md` 一致。
 - [x] 数据与标签可以公开；按 MNIST 的协议采用 **CC BY-SA 3.0**（代码仍为 Apache-2.0）。
 - [x] 生成 MNIST 式发布包：`original/`（全量首轮池）+ `clean/`（11 类、按 unit 划分的 IDX 训练视图）；本地暂存 `build/tmp/training/printed_digits/release/`，干净包 6.0 MB、原始包 95.4 MB、合并包 104.1 MB。
-- [ ] 研究仓 commit + 建 remote；产品仓 push 现有提交（含 `a19bbe7e`、`7f1b57a5`）。
-- [ ] 将 `release/dist/` 上传到发布渠道；替换 blog 的“研究仓链接待补”。
+- [x] 研究仓 commit + 建 remote + push；产品仓 `origin` 已 push（`a19bbe7e`、`7f1b57a5` 等；`hust` 仍落后）。
+- [x] 将 `release/dist/` 上传到 GitHub Release；替换 blog 的“研究仓链接待补”。
 
 ### 5.1 发布格式：按 MNIST 的方式
 
@@ -98,7 +98,7 @@
 2. split：已定——21 训练 P / 3 P 留出 / 9 V 外部 / 3 单列（`slur_tie_slide_stress`、`gallery_without_tab`、`P/piano/parade`）。
 3. 负样本：已定——主任务 11 类 + 独立拒认器；`other` 不做第 12 类。
 4. 待定：二审范围与签核人；训练错误率阈值。
-5. 许可：已按 owner 指示与 MNIST 相同（CC BY-SA 3.0）；发布渠道待定。
+5. 许可：已按 owner 指示与 MNIST 相同（CC BY-SA 3.0）；发布渠道为 GitHub Release `dataset-2026-12-31`。
 
 ## 参考文献
 

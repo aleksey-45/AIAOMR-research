@@ -144,4 +144,4 @@ review/
 - **桶**：`0–9`、`X`、`other`（原始研究池）、`digit_fragment` 为标签；`excluded_nondigit`、`excluded_timesig` 为排除项，不是标签桶，也不进训练与评测。
 - **tracked**：`labels/first_pass_20261230_v2.jsonl`（35,010 条）、`nondigit_exclusions_20261230_v2.jsonl`（587 条）。
 - **历史记录**：v1 快照（34,833）、v2 迁移（34,721，含旧 `uncertain` 121）、旧 `excluded_nondigit` 24,347 等不改写；以本节与 `review/state/summary.md` 为准。
-- **未做**：二审与 truth 对齐、`split.json`/`PREREG.md`、训练 harness 与权重回流；研究仓未 commit、产品未 push。
+- **未做**：二审与 truth 对齐、`split.json`/`PREREG.md`、训练 harness 与权重回流；研究仓已提交并推送（`AIAOMR-research`）；产品仓 `origin` 已 push、`hust` 仍落后。

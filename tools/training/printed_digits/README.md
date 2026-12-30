@@ -19,7 +19,7 @@
 
 ## 发布包（2026-12-31，MNIST 式）
 
-- **位置**：`build/tmp/training/printed_digits/release/printed-digits/`；压缩包在 `release/dist/`（`printed-digits-original.zip` 95.4 MB、`printed-digits-clean.zip` 6.0 MB、`printed-digits.zip` 104.1 MB，均带 `.sha256`）。
+- **位置**：`build/tmp/training/printed_digits/release/printed-digits/`；压缩包在 `release/dist/`（`printed-digits-original.zip` 95.4 MB、`printed-digits-clean.zip` 6.0 MB、`printed-digits.zip` 104.1 MB，均带 `.sha256`）。已发布在 [GitHub Release](https://github.com/aleksey-45/AIAOMR-research/releases/tag/dataset-2026-12-31)。
 - **`original/`**：全量首轮候选池 **35,598**；原生分辨率 mask + context、`manifest.jsonl`、`labels.jsonl`（35,010 条首轮标签）、`exclusions.jsonl`（588 条）、`timesig_exclusions.json`；无 split。
 - **`clean/`**：11 类正类 **28,383** 张，MNIST 式 IDX：`train` 17,982（21 个 P 单元）、`test` 3,786（3 个 P 留出单元）、`external` 6,615（9 个 V 单元）；24×16 灰度、标签 `0–10`（10 = X）、`class-order.txt`、`examples.csv`、`split.json`、`preview.png`。
 - **协议**：数据与标签按 MNIST 的方式采用 **CC BY-SA 3.0**（见包内 `LICENSE`）；代码 Apache-2.0。图像可公开（owner 2026-12-31 批准单字 mask 与 page context；不含产品 `dump/`、truth、V 帧或整页原件）。
