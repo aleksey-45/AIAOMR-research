@@ -1,6 +1,6 @@
 # Printed Digits 训练任务（0–9 + X 统一 11 类）
 
-状态：**首轮人工清洗已完成；未做 truth 预标与二审**（2026-12-31）。最终候选池 **35,598**，已标 **35,010**（正类 28,976 + `other` 5,937 + **数字残片 `digit_fragment` 97**）；`excluded_nondigit` 587、`excluded_timesig` 1；所有候选均已有确定归类。原 `uncertain` 已更名为 `digit_fragment`，不再设 uncertain 分区；当前 manifest sha256 `b486a16c…`，标签已重绑。最新以 `build/tmp/training/printed_digits/review/state/summary.md` 为准；历史记录中的 `uncertain` 为旧名。数据集盘点、清洗顺序与产品研究支持缺口见 [printed_digits_dataset_audit.md](../../../docs/research/printed_digits_dataset_audit.md)。
+状态：**首轮人工清洗已完成；未做 truth 预标与二审**（2026-12-31）。最终候选池 **35,598**，已标 **35,011**（正类 28,977 + `other` 5,937 + **数字残片 `digit_fragment` 97**）；`excluded_nondigit` 587；拍号排除 0（唯一误命中已纠正为标签 `1`）；所有候选均已有确定归类。原 `uncertain` 已更名为 `digit_fragment`，不再设 uncertain 分区；当前 manifest sha256 `b486a16c…`，标签已重绑。最新以 `build/tmp/training/printed_digits/review/state/summary.md` 为准；历史记录中的 `uncertain` 为旧名。数据集盘点、清洗顺序与产品研究支持缺口见 [printed_digits_dataset_audit.md](../../../docs/research/printed_digits_dataset_audit.md)。
 
 - 研究计划：[printed_digits_plan.md](../../../docs/research/printed_digits_plan.md)
 - 论文 outline：[printed_digits_outline.md](../../../docs/research/printed_digits_outline.md)
@@ -11,17 +11,17 @@
 
 - 统一模型标签空间：**`0–9 + X` 共 11 类，一起算一起训练**。`class_order = ['0','1','2','3','4','5','6','7','8','9','X']`，索引 `0..9` 对应数字 `0–9`，索引 `10` 对应闷音 `X`（与产品 `kMuteLabel=10` 对齐）。
 - **X 是正类**，进入统一模型训练并计入 11 类总指标（如 macro-F1），同时单独报 `X` 的 per-class recall/precision 作分层观察；**X 绝不进 `other` 负类**。
-- **拍号排除**：走独立 `timesig_digits` 路径；拍号**既不标 `0–9/X` 也不标 `other`**（拍号的 `4/3/6` 就是真数字字形，标 `other` 会让模型学拒认真数字），单独记为 **`excluded_timesig`** 排除统计。`extract.py` 每次运行自动生成独立排除文件 `timesig_exclusions.json`（只读产品 `skeleton.json` 的 `kind="time"` 单字框、`time_sig_events` 与 `[clef_key_right, time_right]` 首部拍号区做几何屏蔽，`tab_input` 坐标先按 `tab_box` 换算到页面坐标再比较，不改写 `manifest.jsonl` 本身）。v2 当前全量实测命中 **1 个**（`printed_measure`；`tab`、`multi_rest_count`、`repeat_ending`、`tempo`、`tuplet` 均为 0；v1 时期为 162 个，主要是五线内 tuplet，已随候选修复消失）。贴标签/选训练子集时排除 `timesig_exclusions.json` 中的 `candidate_id` 即可。
+- **拍号排除**：走独立 `timesig_digits` 路径；拍号**既不标 `0–9/X` 也不标 `other`**（拍号的 `4/3/6` 就是真数字字形，标 `other` 会让模型学拒认真数字），单独记为 **`excluded_timesig`** 排除统计。`extract.py` 每次运行自动生成独立排除文件 `timesig_exclusions.json`（只读产品 `skeleton.json` 的 `kind="time"` 单字框、`time_sig_events` 与 `[clef_key_right, time_right]` 首部拍号区做几何屏蔽，`tab_input` 坐标先按 `tab_box` 换算到页面坐标再比较，不改写 `manifest.jsonl` 本身）。v2 候选修复后提取时命中 **1 个** `printed_measure`，但核对后是 `P/bass/ishizue_no_kakan` 第 117 小节的印刷号“1”（`ts_event_center` 的拍号事件框盖到了拍号上方的小节号带），已纠正为标签 `1`；`ts_event_center` 现要求候选中心同时落在拍号事件所属谱表纵带内。当前最终命中 **0 个**；`tab`、`multi_rest_count`、`repeat_ending`、`tempo`、`tuplet` 均为 0；v1 时期为 162 个，主要是五线内 tuplet，已随候选修复消失。后续如再命中，仍按 `timesig_exclusions.json` 排除。
 - **非数字排除 `excluded_nondigit`（owner 2026-12-30）**：v2 当前 **587** 条（字母 o/O 11 + 按“小节线上方附近或 TAB 内”规则剔除的 576 条；v1 时期另有 staff 五线内采样 23,760 条，已随 v2 候选修复消失）。记 `excluded_nondigit`：**不是标签、不进 0–9/X、不进 `other` 负样本、不计未审阅**；明细 `review/state/nondigit_exclusions.json` + tracked [nondigit_exclusions_20261230_v2.jsonl](nondigit_exclusions_20261230_v2.jsonl)；报告 `recovery/nondigit_exclusion_report.md`。`other` 现 **5,937** 条仍含 O 形/符号，不得整池当负样本。
 - **数字残片 `digit_fragment`（2026-12-30 晚，owner 指示）**：原 `uncertain` 更名；收被截断、缺笔、只剩一部分的数字字形；**不进 11 类正类、不进主指标，也不进 `other` 负样本**；当前 97 条（tab 14 + printed_measure 76 + repeat_ending 7）。不再设 `uncertain` 分区；人类复核给每个候选确定标签，暂放 `deferred` 可以但最终要定。
 - 对比模型族：B0 模板/原型（基线第 1 行，零标签成本）+ LR / Linear SVM / RBF SVM / kNN / Decision Tree / RF / HistGBDT / MLP（名册共 9 行含 B0）；CNN 单列；统一模型均输出上述 11 类（`other`/拒认机制在 PREREG 定）。
-- 数据范围：全部正式 P/V 单元的候选都提取（提取不依赖 truth）；训练/评估划分**按 unit 切分**（不按 `source_group` 切分），具体规则在标签阶段冻结 `split.json`/`PREREG.md`。
+- 数据范围：全部正式 P/V 单元的候选都提取（提取不依赖 truth）；训练/评估划分**按 unit 切分**（不按 `source_group` 切分）；当前 `clean/split.json` 已固定 21 训练 P / 3 留出 P / 9 V 外部 / 3 单列，正式训练前再冻结 `PREREG.md`。
 
 ## 发布包（2026-12-31，MNIST 式）
 
 - **位置**：`build/tmp/training/printed_digits/release/printed-digits/`；压缩包在 `release/dist/`（`printed-digits-original.zip` 95.4 MB、`printed-digits-clean.zip` 6.0 MB、`printed-digits.zip` 104.1 MB，均带 `.sha256`）。已发布在 [GitHub Release](https://github.com/aleksey-45/AIAOMR-research/releases/tag/dataset-2026-12-31)。
-- **`original/`**：全量首轮候选池 **35,598**；原生分辨率 mask + context、`manifest.jsonl`、`labels.jsonl`（35,010 条首轮标签）、`exclusions.jsonl`（588 条）、`timesig_exclusions.json`；无 split。
-- **`clean/`**：11 类正类 **28,383** 张，MNIST 式 IDX：`train` 17,982（21 个 P 单元）、`test` 3,786（3 个 P 留出单元）、`external` 6,615（9 个 V 单元）；24×16 灰度、标签 `0–10`（10 = X）、`class-order.txt`、`examples.csv`、`split.json`、`preview.png`。
+- **`original/`**：全量首轮候选池 **35,598**；原生分辨率 mask + context、`manifest.jsonl`、`labels.jsonl`（35,011 条首轮标签）、`exclusions.jsonl`（587 条）、`timesig_exclusions.json`；无 split。
+- **`clean/`**：11 类正类 **28,384** 张，MNIST 式 IDX：`train` 17,983（21 个 P 单元）、`test` 3,786（3 个 P 留出单元）、`external` 6,615（9 个 V 单元）；24×16 灰度、标签 `0–10`（10 = X）、`class-order.txt`、`examples.csv`、`split.json`、`preview.png`。
 - **协议**：数据与标签按 MNIST 的方式采用 **CC BY-SA 3.0**（见包内 `LICENSE`）；代码 Apache-2.0。图像可公开（owner 2026-12-31 批准单字 mask 与 page context；不含产品 `dump/`、truth、V 帧或整页原件）。
 - **重建**：`.venv\Scripts\python.exe -X utf8 -m tools.training.printed_digits.export_release`（约 3 分钟；会重建 `release/printed-digits/` 与 `dist/`）。
 - **注意**：`clean` 的标签仍是首轮、未二审；`other`/`digit_fragment`/排除项不进 `clean`，只在 `original`；P 留出与训练 P 存在精确重复 mask，V 为 0，披露字段为 `mask_sha256`。
@@ -111,14 +111,14 @@
 - 审阅者禁止复制（同一候选出现多份会报错）与自行删除（不要了放 `excluded_nondigit/` 或 `deferred/`）；owner 统一清理后重绑 manifest，不经审阅台删除；资源管理器拖拽同样有效，改标直接再拖到正确文件夹。冲突/未知/缺失/拍号改标都会 fail loud 且不写快照。
 - 交互与性能：点标签/批次/已确认按钮立即更新高亮；矩阵内改标只移除当前 tile、不重载整页（实测约 60ms/次）；overview 走增量缓存（~20–60ms）；后台防抖和“保存”用内存快照落盘（~0.3–0.6s），不再重读 66MB manifest/重扫 59k 目录；批量通过一次写历史；“刷新”才重扫目录（约 1–2.5s）；图片/上下文一天缓存 + HTTP/1.1 keep-alive。
 - 键盘（矩阵页）：方向键移动选中框（↑/↓ 一行，←/→ 一列，Home/End 首尾）；`0–9` / `X` / `o` / `f`(数字残片) / `d` 直接归类选中项（不用开大图，成功后自动落到下一项）；`Enter`/空格 打开大图+上下文，大图内方向键切换候选、PageUp/PageDown 翻页并保持大图；`PageUp`/`PageDown` 或 `[` / `]` 翻页（已确认）/翻批次（待复核）；`Esc` 关闭大图。选中项有蓝框高亮，工具栏显示“选中 x/y”。
-- 当前交接状态（2026-12-31 00:06）：候选 **35,598**；已标 **35,010**（正类 28,976 + `other` 5,937 + **数字残片 97**；首轮未二审；tracked 快照 [labels/first_pass_20261230_v2.jsonl](labels/first_pass_20261230_v2.jsonl)，23.0 MB）；`excluded_nondigit` **587**；拍号排除 **1**；所有候选均已有确定归类。`other` 5,937 条仍含 O 形/符号，不得整池当负样本。历史记录：v1 快照（34,833 条）与 `triage`、批量归组、24,347 非数字剔除、v1→v2 迁移（继承 34,721 条）等仍在审计文档中，其中 `uncertain` 为旧名。详见 `recovery/printed_candidate_fix_report.md`。
+- 当前交接状态（2026-12-31 01:01）：候选 **35,598**；已标 **35,011**（正类 28,977 + `other` 5,937 + **数字残片 97**；首轮未二审；tracked 快照 [labels/first_pass_20261230_v2.jsonl](labels/first_pass_20261230_v2.jsonl)，23.0 MB）；`excluded_nondigit` **587**；拍号排除 **0**（唯一误命中已纠正为标签 `1`）；所有候选均已有确定归类。`other` 5,937 条仍含 O 形/符号，不得整池当负样本。历史记录：v1 快照（34,833 条）与 `triage`、批量归组、24,347 非数字剔除、v1→v2 迁移（继承 34,721 条）等仍在审计文档中，其中 `uncertain` 为旧名。详见 `recovery/printed_candidate_fix_report.md`。
 - 标签口径见工作区 `README.md` 与 [printed_digits_dataset_audit.md](../../../docs/research/printed_digits_dataset_audit.md) §2；`repeat_ending` 的 `4x` x 归属与 tie 口径仍需 PREREG 固定；残缺数字放 `digit_fragment`（数字残片），不再设 `uncertain`。
 
 ### 产物（全部在 `build/tmp/training/printed_digits/`，已 git 忽略）
 
 - `manifest.jsonl`：每行一个未标注候选。公共字段：`candidate_id`、`export_id`、`unit`、`unit_key`、`cls`、`instrument`、`source`（细源）、`source_group`（`tab` 或 `non_tab`）、`page`（**0 起**，与 `skeleton.json` 一致）、`system`（**1 起**）、`cell_index`（不落在小节框内为 `0`）、`bbox`/`width`/`height`/`coord_space`（`tab_input` 或 `skeleton_virtual_page`）、`mask_path`/`mask_sha256`、`context_path`/`context_sha256`/`context_bbox`/`context_width`/`context_height` 与 provenance（`product_commit`/`product_exe_sha256`/`config_sha256`/`export_schema_version` 当前 2）。`tab` 记录另有真实 `tab_line_index`/`string`/`spacing`；`non_tab` 记录这三项占位为 `-1`/`0`/`0.0`。**无 `label` 字段、无产品预测标签**。
 - `dataset_meta.json` / `dataset_summary.json` / `dataset_summary.md`：数据集元信息、`source_group` 与细 `source` 分布、按 P/V 乐器和逐单元盘点、失败单元清单。
-- `timesig_exclusions.json`：独立的拍号区域排除清单（`schema_version=1`、`count=162`，每条含 `candidate_id`/`source`/`reason`），供后续标签阶段排除并标为 `excluded_timesig`；**不改动 `manifest.jsonl`**。
+- `timesig_exclusions.json`：独立的拍号区域排除清单（`schema_version=1`；当前 `count=0`，v1 历史为 162），供后续标签阶段排除并标为 `excluded_timesig`；**不改动 `manifest.jsonl`**。
 - `contact_sheet_sample.png`：全池确定性步长抽样拼图；`contact_sheet_nontab.png`：**`non_tab` 专用分层抽样拼图**（按五个细源轮转抽样，保证 `tempo`、`multi_rest_count` 等小源不被 `tuplet` 淹没；图注 `pm`/`mr`/`tp`/`re`/`tu` 分别对应 `printed_measure`/`multi_rest_count`/`tempo`/`repeat_ending`/`tuplet`）。
 - `raw/<cls>/<inst>/<unit>/`：各单元原始产品导出（`export/cells` + `export/glyphs` + `export/contexts` + `export/nontab_items` + `export/nontab_masks`）、`--dump-level json` 的 `dump/skeleton` 与 `run.log`/`run_info.json`。
 - `recovery/`：本次重提取前的旧 manifest 备份、从存活审阅服务恢复的 pilot 标签与迁移报告（仅本地，不入库）。

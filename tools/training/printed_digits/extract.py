@@ -823,20 +823,28 @@ def compute_timesig_exclusions(
     for g in meta.get("signature_glyphs", []):
         if isinstance(g, dict) and g.get("kind") == "time" and isinstance(g.get("box"), list):
             sg_time.append((int(g["page"]) - 1, [int(v) for v in g["box"]]))
-    ev_time: list[tuple[int, list[int]]] = []
+    ev_time: list[tuple[int, list[int], int]] = []
     for ev in meta.get("time_sig_events", []):
         if isinstance(ev, dict) and isinstance(ev.get("box"), list) and ev["box"]:
-            ev_time.append((int(ev.get("page", 1)) - 1, [int(v) for v in ev["box"]]))
+            ev_time.append(
+                (
+                    int(ev.get("page", 1)) - 1,
+                    [int(v) for v in ev["box"]],
+                    int(ev.get("system", -1)),
+                )
+            )
 
     measures = sk.get("measures", [])
     m_by_id = {int(m["index"]): m for m in measures if isinstance(m, dict) and "index" in m}
     zones: list[tuple[int, list[int]]] = []
+    staff_bands: dict[tuple[int, int], tuple[int, int]] = {}
     for sysm in sk.get("systems", []):
         if not isinstance(sysm, dict):
             continue
         s_page = next((m["page"] for m in measures if m.get("system") == sysm.get("index")), None)
         if s_page is None:
             continue
+        system_index = int(sysm.get("index", -1))
         for row in sysm.get("rows", []):
             if not isinstance(row, dict) or row.get("kind") != "staff" or not row.get("lines"):
                 continue
@@ -844,6 +852,7 @@ def compute_timesig_exclusions(
             tr = int(row.get("time_right", 0) or row.get("header_right", 0) or 0)
             lines = row["lines"]
             y0, y1 = int(min(lines)), int(max(lines))
+            staff_bands.setdefault((int(s_page), system_index), (y0, y1))
             if tr > cr > 0:
                 zones.append((int(s_page), [cr, y0, tr, y1]))
 
@@ -882,8 +891,15 @@ def compute_timesig_exclusions(
                 reason = "sg_time"
                 break
         if reason is None:
-            for p0, tb in ev_time:
-                if page == p0 and tb[0] <= cx <= tb[2] and tb[1] <= cy <= tb[3]:
+            for p0, tb, event_system in ev_time:
+                if page != p0 or not (tb[0] <= cx <= tb[2]):
+                    continue
+                # 只排除落在该拍号事件所属谱表纵带内的候选；否则会把拍号上方的
+                # 印刷小节号（如 ishizue_no_kakan 第 117 小节的“1”）误当拍号。
+                band = staff_bands.get((p0, event_system))
+                if band is None or not (band[0] <= cy <= band[1]):
+                    continue
+                if tb[1] <= cy <= tb[3]:
                     reason = "ts_event_center"
                     break
         if reason is None:

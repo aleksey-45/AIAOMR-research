@@ -136,12 +136,13 @@ review/
 - **未做**：研究仓未 commit（仍为工作树改动）；未 push 产品；无二审；新增 378 条待复核 + 18 条恢复/并回仍为 uncertain（继承）未改标。
 
 
-## 2026-12-31 00:06 最终清洗快照
+## 2026-12-31 01:01 最终清洗快照
 
 - **数字残片**：原 `uncertain` 全部 97 条更名为 **`digit_fragment`（数字残片）**：被截断、缺笔、只剩一部分的数字字形；不进 11 类正类/主指标，也不进 `other` 负样本。不再设 uncertain 分区；审阅页显示“数字残片”，快捷键 `f`。
-- **最终快照**：总 **35,598**；已标 **35,010** = 正类 **28,976**（0=2,156 1=4,824 2=2,667 3=3,491 4=2,203 5=4,600 6=2,616 7=2,638 8=1,994 9=1,172 X=615）+ `other` **5,937** + 数字残片 **97**（tab 14、printed_measure 76、repeat_ending 7）；`excluded_nondigit` 587、`excluded_timesig` 1；所有候选均已有确定归类。校验：35,010 + 587 + 1 = 35,598。
-- **标识**：manifest sha256 **`b486a16c6ccff1102119701a824185e28109942987e79b0bf31f3348dadbb4f8`**；35,010 条标签绑定该哈希；`dataset_meta.json` / `dataset_summary.json/md` / `review/workspace.json` 已同步。
-- **桶**：`0–9`、`X`、`other`（原始研究池）、`digit_fragment` 为标签；`excluded_nondigit`、`excluded_timesig` 为排除项，不是标签桶，也不进训练与评测。
-- **tracked**：`labels/first_pass_20261230_v2.jsonl`（35,010 条）、`nondigit_exclusions_20261230_v2.jsonl`（587 条）。
+- **最终快照**：总 **35,598**；已标 **35,011** = 正类 **28,977**（0=2,156 1=4,825 2=2,667 3=3,491 4=2,203 5=4,600 6=2,616 7=2,638 8=1,994 9=1,172 X=615）+ `other` **5,937** + 数字残片 **97**（tab 14、printed_measure 76、repeat_ending 7）；`excluded_nondigit` 587、拍号排除 0；所有候选均已有确定归类。校验：35,011 + 587 = 35,598。
+- **拍号误排除修正**：唯一 `excluded_timesig` 候选 `P/bass/ishizue_no_kakan:pm_p3_x3051_y4507_w11_h28` 经上下文核对是第 117 小节印刷号“117”的首个“1”（拍号事件框 `time_sig_events` 上缘盖到了小节号带），已移入 `1/` 并重跑 `review sync`；`extract.py` 的 `ts_event_center` 现在要求候选中心同时落在该事件所属谱表纵带内，最终拍号排除 0 条。
+- **标识**：manifest sha256 **`b486a16c6ccff1102119701a824185e28109942987e79b0bf31f3348dadbb4f8`**；35,011 条标签绑定该哈希；`dataset_meta.json` / `dataset_summary.json/md` / `review/workspace.json` 已同步。
+- **桶**：`0–9`、`X`、`other`（原始研究池）、`digit_fragment` 为标签；`excluded_nondigit` 为排除项，不是标签桶，也不进训练与评测；拍号自动排除规则保留，本轮 0 条。
+- **tracked**：`labels/first_pass_20261230_v2.jsonl`（35,011 条）、`nondigit_exclusions_20261230_v2.jsonl`（587 条）。
 - **历史记录**：v1 快照（34,833）、v2 迁移（34,721，含旧 `uncertain` 121）、旧 `excluded_nondigit` 24,347 等不改写；以本节与 `review/state/summary.md` 为准。
-- **未做**：二审与 truth 对齐、`split.json`/`PREREG.md`、训练 harness 与权重回流；研究仓已提交并推送（`AIAOMR-research`）；产品仓 `origin` 已 push、`hust` 仍落后。
+- **未做**：二审与 truth 对齐、`PREREG.md`（发布包已有 `split.json`）、训练 harness 与权重回流；研究仓已提交并推送（`AIAOMR-research`）；产品仓 `origin` 已 push、`hust` 仍落后。

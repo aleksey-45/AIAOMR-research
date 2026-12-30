@@ -464,7 +464,7 @@ def test_timesig_exclusions_use_product_boxes_and_respect_coord_space(tmp_path: 
             {"kind": "clef", "page": 1, "measure": 1, "box": [460, 100, 495, 150]},
         ],
         "time_sig_events": [
-            {"page": 2, "measure": 2, "row_index": 0, "box": [800, 300, 830, 360]}
+            {"page": 2, "system": 2, "measure": 2, "row_index": 0, "box": [800, 260, 830, 380]}
         ],
     }
     sk["systems"] = [
@@ -474,7 +474,14 @@ def test_timesig_exclusions_use_product_boxes_and_respect_coord_space(tmp_path: 
             "rows": [
                 {"kind": "staff", "clef_key_right": 600, "time_right": 640, "header_right": 700, "lines": [150, 165, 180, 195, 210]}
             ],
-        }
+        },
+        {
+            "index": 2,
+            "page": 1,
+            "rows": [
+                {"kind": "staff", "clef_key_right": 800, "time_right": 840, "header_right": 900, "lines": [300, 315, 330, 345, 360]}
+            ],
+        },
     ]
     sk["measures"][0]["box"] = [50, 500, 400, 700]
     sk["measures"][0]["tab_box"] = [50, 560, 400, 720]
@@ -487,6 +494,7 @@ def test_timesig_exclusions_use_product_boxes_and_respect_coord_space(tmp_path: 
     _write_nontab_item(exp, "tu_not_nearby_note", "tuplet", [645, 155, 660, 175], 0, 1, 1)
     _write_nontab_item(exp, "tu_hit_zone", "tuplet", [615, 160, 625, 185], 0, 1, 1)
     _write_nontab_item(exp, "tu_hit_ev", "tuplet", [810, 320, 820, 340], 1, 2, 2)
+    _write_nontab_item(exp, "tu_measure_number", "printed_measure", [810, 275, 820, 295], 1, 2, 2)
 
     c1 = json.loads((exp / "cells/cell_1.json").read_text(encoding="utf-8"))
     c1["candidates"][0]["bbox"] = [505, 105, 515, 125]
@@ -510,6 +518,7 @@ def test_timesig_exclusions_use_product_boxes_and_respect_coord_space(tmp_path: 
     }
     assert "tu_not_clef" not in by_export_id
     assert "tu_not_nearby_note" not in by_export_id
+    assert "tu_measure_number" not in by_export_id
     tab_cids = [r["candidate_id"] for r in recs if r["source_group"] == "tab"]
     assert tab_cids and all(cid not in emap for cid in tab_cids)
 
