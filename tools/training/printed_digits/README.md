@@ -42,7 +42,8 @@
 产品侧提供显式只读导出 `--dump-training-glyphs <dir>`：
 - TAB 候选（`d0a1d169`）：导出进入分类管线的全部非括号单字候选，含未判读难例与细体 `x`；
 - 非 TAB 宽版候选（`94217ca0` + `dcf1db72`）：在 skeleton 层导出 `multi_rest_count`、`printed_measure`、`tempo`、`repeat_ending`、`tuplet` 五个细源并去重（口径详见 [product-research.md](../../../docs/contracts/product-research.md) §2.2）。逻辑 `printed` 整数绝不作为候选导出。
-- 上下文裁剪（`3ba5c00a`，`schema_version=2`）：两类导出都额外写 `contexts/*.png` 灰度上下文 + `context_bbox`/`context_width`/`context_height`（TAB 取 `tab_input` 帧、non-TAB 取 skeleton 灰度页），供人工复核看谱线/邻字；**不进分类器、不含 truth/预测标签**。研究仓 `extract.py` 0.3.0 校验并汇总 `context_path`/`context_sha256`/`context_bbox`。
+- 上下文裁剪（`3ba5c00a`，`schema_version=2`）：两类导出都额外写 `contexts/*.png` 灰度上下文 + `context_bbox`/`context_width`/`context_height`（TAB 取 `tab_input` 帧、non-TAB 取 skeleton 灰度页），供人工复核看谱线/邻字；**不进分类器、不含 truth/预测标签**。
+- 逐字灰度裁剪（`caf03306`，`schema_version=3`，2026-12-31）：两类导出追加 `gray/*.png` 与 `gray_path`、`gray_polarity="ink_dark"`；灰度按候选 bbox 原尺寸从同一页面灰度裁出（ink 暗、纸亮，保留抗锯齿与页面灰度），与二值 mask/context 并存。它是数据层输入，保留灰度可供 CNN/其他模型使用，不保证等于产品当前二值分类器输入。研究仓 `extract.py` 0.4.0 同时接受 v2（无 gray）与 v3；对 v3 校验 `gray_path`、PNG 尺寸 = bbox、`gray_polarity` 并记录 `gray_sha256`。
 
 本仓脚本 [extract.py](extract.py) 对**全部正式 P/V 单元（P 27 + V 9 = 36 个，排除 `_template`）**执行提取并汇总为统一 `manifest.jsonl`；新增单元可用 [merge_units.py](merge_units.py) 把独立提取结果合并进主清单/审阅工作区（不重跑旧单元、保留已有标签）。
 
@@ -117,11 +118,11 @@
 
 ### 产物（全部在 `build/tmp/training/printed_digits/`，已 git 忽略）
 
-- `manifest.jsonl`：每行一个未标注候选。公共字段：`candidate_id`、`export_id`、`unit`、`unit_key`、`cls`、`instrument`、`source`（细源）、`source_group`（`tab` 或 `non_tab`）、`page`（**0 起**，与 `skeleton.json` 一致）、`system`（**1 起**）、`cell_index`（不落在小节框内为 `0`）、`bbox`/`width`/`height`/`coord_space`（`tab_input` 或 `skeleton_virtual_page`）、`mask_path`/`mask_sha256`、`context_path`/`context_sha256`/`context_bbox`/`context_width`/`context_height` 与 provenance（`product_commit`/`product_exe_sha256`/`config_sha256`/`export_schema_version` 当前 2）。`tab` 记录另有真实 `tab_line_index`/`string`/`spacing`；`non_tab` 记录这三项占位为 `-1`/`0`/`0.0`。**无 `label` 字段、无产品预测标签**。
+- `manifest.jsonl`：每行一个未标注候选。公共字段：`candidate_id`、`export_id`、`unit`、`unit_key`、`cls`、`instrument`、`source`（细源）、`source_group`（`tab` 或 `non_tab`）、`page`（**0 起**，与 `skeleton.json` 一致）、`system`（**1 起**）、`cell_index`（不落在小节框内为 `0`）、`bbox`/`width`/`height`/`coord_space`（`tab_input` 或 `skeleton_virtual_page`）、`mask_path`/`mask_sha256`、`gray_path`/`gray_sha256`（v3 起）、`context_path`/`context_sha256`/`context_bbox`/`context_width`/`context_height` 与 provenance（`product_commit`/`product_exe_sha256`/`config_sha256`/`export_schema_version`，当前 3）。`tab` 记录另有真实 `tab_line_index`/`string`/`spacing`；`non_tab` 记录这三项占位为 `-1`/`0`/`0.0`。**无 `label` 字段、无产品预测标签**。
 - `dataset_meta.json` / `dataset_summary.json` / `dataset_summary.md`：数据集元信息、`source_group` 与细 `source` 分布、按 P/V 乐器和逐单元盘点、失败单元清单。
 - `timesig_exclusions.json`：独立的拍号区域排除清单（`schema_version=1`；当前 `count=0`，v1 历史为 162），供后续标签阶段排除并标为 `excluded_timesig`；**不改动 `manifest.jsonl`**。
 - `contact_sheet_sample.png`：全池确定性步长抽样拼图；`contact_sheet_nontab.png`：**`non_tab` 专用分层抽样拼图**（按五个细源轮转抽样，保证 `tempo`、`multi_rest_count` 等小源不被 `tuplet` 淹没；图注 `pm`/`mr`/`tp`/`re`/`tu` 分别对应 `printed_measure`/`multi_rest_count`/`tempo`/`repeat_ending`/`tuplet`）。
-- `raw/<cls>/<inst>/<unit>/`：各单元原始产品导出（`export/cells` + `export/glyphs` + `export/contexts` + `export/nontab_items` + `export/nontab_masks`）、`--dump-level json` 的 `dump/skeleton` 与 `run.log`/`run_info.json`。
+- `raw/<cls>/<inst>/<unit>/`：各单元原始产品导出（`export/cells` + `export/glyphs` + `export/gray` + `export/contexts` + `export/nontab_items` + `export/nontab_masks`）、`--dump-level json` 的 `dump/skeleton` 与 `run.log`/`run_info.json`。
 - `recovery/`：本次重提取前的旧 manifest 备份、从存活审阅服务恢复的 pilot 标签与迁移报告（仅本地，不入库）。
 
 ## 2026-12-30 22:xx 候选修复 v2（35,687 候选；产品 `a19bbe7e` + `7f1b57a5`）

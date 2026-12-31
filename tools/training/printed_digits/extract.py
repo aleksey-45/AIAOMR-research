@@ -32,8 +32,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-EXTRACT_VERSION = "0.3.0"
-EXPORT_SCHEMA_VERSION = 2
+EXTRACT_VERSION = "0.4.0"
+# v2: binary masks + contexts; v3 adds grayscale glyph crops (`gray/*.png`, `gray_path`,
+# `gray_polarity="ink_dark"`). Both are accepted so v2 exports remain readable.
+EXPORT_SCHEMA_VERSIONS = (2, 3)
 SOURCE_GROUPS = ("tab", "non_tab")
 STITCH_DOMAINS = frozenset({"scan", "ordered_sequence", "video_row"})
 # 统一模型目标类别顺序：0..9 品数字形，索引 10 = 闷音 X（与产品 kMuteLabel=10 一致）。
@@ -387,6 +389,31 @@ def _resolve_context(
     }
 
 
+def _resolve_gray(
+    out_root: Path,
+    export_dir: Path,
+    item: dict[str, Any],
+    ctx: str,
+    width: int,
+    height: int,
+    schema_version: int,
+) -> dict[str, Any]:
+    """v3 灰度字形裁剪：大小必须等于 bbox；ink_dark 由调用方校验。"""
+    if schema_version < 3:
+        return {}
+    rel_gray = item.get("gray_path")
+    if not isinstance(rel_gray, str) or not rel_gray:
+        raise ValueError(f"{ctx}: gray_path 缺失或非法 {rel_gray!r}")
+    gray_full = _resolve_mask_inside(export_dir, rel_gray, ctx)
+    size = _png_size(gray_full, ctx)
+    if size != (width, height):
+        raise ValueError(f"{ctx}: gray PNG 尺寸 {size} 与 bbox {(width, height)} 不符")
+    return {
+        "gray_path": gray_full.relative_to(out_root.resolve()).as_posix(),
+        "gray_sha256": sha256_file(gray_full),
+    }
+
+
 def build_manifest(
     out_root: Path,
     unit: UnitSpec,
@@ -431,13 +458,16 @@ def build_manifest(
     if "tab" in groups:
         for cell_num, cell_path in cell_files:
             cell = load_json_object(cell_path)
+            schema_version = cell.get("schema_version")
             if (
-                cell.get("schema_version") != EXPORT_SCHEMA_VERSION
+                schema_version not in EXPORT_SCHEMA_VERSIONS
                 or cell.get("kind") != "tab_glyph_training_export"
                 or cell.get("coord_space") != "tab_input"
                 or cell.get("bbox_format") != "[x, y, x1, y1]"
             ):
                 raise ValueError(f"{unit.unit_key}: 导出 schema/coord_space 不符 {cell_path}")
+            if schema_version == 3 and cell.get("gray_polarity") != "ink_dark":
+                raise ValueError(f"{unit.unit_key}: cell {cell_path} 缺 gray_polarity=ink_dark")
             cell_index = int(cell["cell_index"])
             if cell_index != cell_num or cell_index not in cell_page_system:
                 raise ValueError(f"{unit.unit_key}: cell_index={cell_index} 与 skeleton 对不上")
@@ -458,6 +488,15 @@ def build_manifest(
                 mask_full = _resolve_mask_inside(export_dir, item.get("mask_path"), unit.unit_key)
                 context_fields = _resolve_context(
                     out_root, export_dir, item, f"{unit.unit_key}/cell{cell_index}", bbox
+                )
+                gray_fields = _resolve_gray(
+                    out_root,
+                    export_dir,
+                    item,
+                    f"{unit.unit_key}/cell{cell_index}",
+                    int(item["width"]),
+                    int(item["height"]),
+                    schema_version,
                 )
                 glyph_index = int(item["glyph_index"])
                 records.append(
@@ -483,7 +522,8 @@ def build_manifest(
                         "mask_path": mask_full.relative_to(out_root.resolve()).as_posix(),
                         "mask_sha256": sha256_file(mask_full),
                         **context_fields,
-                        "export_schema_version": EXPORT_SCHEMA_VERSION,
+                        **gray_fields,
+                        "export_schema_version": schema_version,
                         "product_commit": prov["product_commit"],
                         "product_exe_sha256": prov["product_exe_sha256"],
                         "config_sha256": prov["config_sha256"],
@@ -499,14 +539,17 @@ def build_manifest(
         for item_path in item_paths:
             item = load_json_object(item_path)
             ctx = f"{unit.unit_key}/{item_path.name}"
+            schema_version = item.get("schema_version")
             if (
-                item.get("schema_version") != EXPORT_SCHEMA_VERSION
+                schema_version not in EXPORT_SCHEMA_VERSIONS
                 or item.get("kind") != "nontab_glyph_training_item"
                 or item.get("coord_space") != "skeleton_virtual_page"
                 or item.get("bbox_format") != "[x, y, x1, y1]"
                 or item.get("mask_ink_value") != 255
             ):
                 raise ValueError(f"{ctx}: nontab 导出 schema/coord_space 不符")
+            if schema_version == 3 and item.get("gray_polarity") != "ink_dark":
+                raise ValueError(f"{ctx}: nontab 导出缺 gray_polarity=ink_dark")
             source = item.get("source")
             if not isinstance(source, str) or source not in NONTAB_SOURCES:
                 raise ValueError(f"{ctx}: 未知 non_tab source={source!r}")
@@ -531,6 +574,15 @@ def build_manifest(
             bbox = _validate_bbox(item, ctx)
             mask_full = _resolve_mask_inside(export_dir, item.get("mask_path"), ctx)
             context_fields = _resolve_context(out_root, export_dir, item, ctx, bbox)
+            gray_fields = _resolve_gray(
+                out_root,
+                export_dir,
+                item,
+                ctx,
+                int(item["width"]),
+                int(item["height"]),
+                schema_version,
+            )
             records.append(
                 {
                     "candidate_id": f"{unit.unit_key}:{export_id}",
@@ -554,7 +606,8 @@ def build_manifest(
                     "mask_path": mask_full.relative_to(out_root.resolve()).as_posix(),
                     "mask_sha256": sha256_file(mask_full),
                     **context_fields,
-                    "export_schema_version": EXPORT_SCHEMA_VERSION,
+                    **gray_fields,
+                    "export_schema_version": schema_version,
                     "product_commit": prov["product_commit"],
                     "product_exe_sha256": prov["product_exe_sha256"],
                     "config_sha256": prov["config_sha256"],

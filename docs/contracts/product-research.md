@@ -1,6 +1,6 @@
 # 产品 ↔ 研究/训练最小契约
 
-状态：Draft v0.4（2026-12-30）。本文件只定义两仓之间的最小接口；训练标签、split、负样本规则、实验和论文属于研究仓内部，不是契约。当前 **TAB 与非 TAB（宽版）单字候选只读导出均已实现**（产品 commit `d0a1d169` 实现 TAB 导出与 X 候选修复，`94217ca0` 扩展非 TAB 宽版五细源，`dcf1db72` 对齐 `page` 为 0 起，`3ba5c00a` 为两类导出增加 `contexts/` 上下文裁剪并升 `schema_version=2`）；模型回流仍待实现。
+状态：Draft v0.5（2026-12-31）。本文件只定义两仓之间的最小接口；训练标签、split、负样本规则、实验和论文属于研究仓内部，不是契约。当前 **TAB 与非 TAB（宽版）单字候选只读导出均已实现**（产品 commit `d0a1d169` 实现 TAB 导出与 X 候选修复，`94217ca0` 扩展非 TAB 宽版五细源，`dcf1db72` 对齐 `page` 为 0 起，`3ba5c00a` 为两类导出增加 `contexts/` 上下文裁剪并升 `schema_version=2`，2026-12-31 起两类导出追加逐字灰度裁剪 `gray/` 与 `gray_path`，升 `schema_version=3`）；模型回流仍待实现。
 
 ## 1. 总原则
 
@@ -21,14 +21,16 @@
 ```text
 <dir>/
 ├─ glyphs/c<cell_index>_g<glyph_index>.png   # 1 通道二值 mask PNG，255=墨、0=纸（= Candidate.mask 原样）
+├─ gray/c<cell_index>_g<glyph_index>.png     # 1 通道灰度字形裁剪（bbox 原尺寸；ink 暗、纸亮；来自 tab_input 灰度页）
 ├─ contexts/c<cell_index>_g<glyph_index>.png # 1 通道灰度上下文裁剪（人工复核用，非分类器输入）
 └─ cells/cell_<cell_index>.json              # 单格候选清单（compact JSON + 末尾换行）
 ```
 
-- **cell JSON 字段**（`schema_version = 2`，2026-12-30 起；v1 为无 context 的旧格式）：
-  - 顶层：`kind = "tab_glyph_training_export"`、`cell_index`、`coord_space = "tab_input"`（bbox 所在图像帧，即 `detail::tab_input` 裁片）、`bbox_format = "[x, y, x1, y1]"`、`mask_ink_value = 255`、`scan_reason`（整格不可扫原因码，空串表示正常扫描）、`spacing`（该格 TAB 弦距 px）、`candidate_count`、`candidates[]`。
-  - `candidates[]` 每项：`candidate_id`（格内形如 `c7_g0`）、`source = "tab"`、`source_group = "tab"`、`glyph_index`（按 `(line, x, y)` 排序从 0 起）、`bbox`（`[x, y, x1, y1]` 整数）、`width`、`height`、`tab_line_index`、`string`（`context.strings - tab_line_index`，未落弦为 0）、`mask_path`（相对 `<dir>` 的 POSIX 路径）、`context_path`（`contexts/...`，相对 `<dir>`）、`context_bbox`（与 `bbox` 同为 `tab_input` 坐标、`[x, y, x1, y1]`，含候选框并裁剪在帧内）、`context_width`、`context_height`（与上下文 PNG 尺寸一致）。
-  - **context 是灰度页面裁剪**：取同一 `tab_input` 帧按 `context_bbox` 裁出（含谱线、邻字；横向约 `2.2×spacing`、纵向约 `1.2×spacing` 的上下文余量，受帧边界裁剪），用于人工复核/truth 对齐，**不作为分类器输入、不含 truth/预测标签**。
+- **cell JSON 字段**（`schema_version = 3`，2026-12-31 起；v2 无 gray，v1 无 context）：
+  - 顶层：`kind = "tab_glyph_training_export"`、`cell_index`、`coord_space = "tab_input"`（bbox 所在图像帧，即 `detail::tab_input` 裁片）、`bbox_format = "[x, y, x1, y1]"`、`mask_ink_value = 255`、`gray_polarity = "ink_dark"`、`scan_reason`（整格不可扫原因码，空串表示正常扫描）、`spacing`（该格 TAB 弦距 px）、`candidate_count`、`candidates[]`。
+  - `candidates[]` 每项：`candidate_id`（格内形如 `c7_g0`）、`source = "tab"`、`source_group = "tab"`、`glyph_index`（按 `(line, x, y)` 排序从 0 起）、`bbox`（`[x, y, x1, y1]` 整数）、`width`、`height`、`tab_line_index`、`string`（`context.strings - tab_line_index`，未落弦为 0）、`mask_path`（相对 `<dir>` 的 POSIX 路径）、`gray_path`（`gray/...`，相对 `<dir>`）、`context_path`（`contexts/...`，相对 `<dir>`）、`context_bbox`（与 `bbox` 同为 `tab_input` 坐标、`[x, y, x1, y1]`，含候选框并裁剪在帧内）、`context_width`、`context_height`（与上下文 PNG 尺寸一致）。
+  - **gray 是逐字灰度裁剪**：取同一 `tab_input` 灰度页按候选 `bbox` 原尺寸裁出（ink 暗、纸亮；保留抗锯齿与页面灰度；可能含穿过 bbox 的弦线/邻墨），尺寸恒为 `width × height`，与二值 `Candidate.mask` 并存；它是**训练数据**，不保证等于产品当前二值分类器输入。
+  - **context 是灰度页面裁剪**：取同一 `tab_input` 帧按 `context_bbox` 裁出（含谱线、邻字；横向约 `2.2×spacing`、纵向约 `1.2×spacing` 的上下文余量，受帧边界裁剪），用于人工复核/truth 对齐，**不含 truth/预测标签**。
 - **明确不导出**：truth、人工标签、split、负样本标签，以及产品预测的 `value`/`fret`/`mute`/`label`/置信度。多小节休止格（`multi_rest_count > 1`）与无 TAB 行格按生产规则不导出 TAB 候选。
 - **C++ 候选包络同步修复（`d0a1d169`）**：`x_like` 候选包络为宽 `0.42–1.05`、高 `0.48–1.05` 弦距、双向宽高比 ≤1.35、面积 ≥`0.06` 弦距²，且豁免滑弦斜线剔除（修复 alphaTab 细体 `x` 被旧 `0.55×0.65` 下限漏掉的问题）；既有 `skeleton.json`/`measure.json` 字段与 schema 未变。
 
@@ -41,12 +43,14 @@
 ```text
 <dir>/
 ├─ nontab_masks/<export_id>.png   # 1 通道二值 mask PNG，255=墨、0=纸，尺寸 = bbox width×height
+├─ gray/<export_id>.png           # 1 通道灰度字形裁剪（bbox 原尺寸；ink 暗、纸亮；来自 skeleton 工作灰度页）
 ├─ contexts/<export_id>.png       # 1 通道灰度上下文裁剪（人工复核用；非分类器输入）
-└─ nontab_items/<export_id>.json  # 单候选元数据（compact JSON + 末尾换行），schema_version = 2
+└─ nontab_items/<export_id>.json  # 单候选元数据（compact JSON + 末尾换行），schema_version = 3
 ```
 
-- **item JSON 字段**（`schema_version = 2`，2026-12-30 起；v1 为无 context 的旧格式）：`kind = "nontab_glyph_training_item"`、`export_id`（形如 `pm_p1_x286_y421_w10_h26`，含页码与页面 bbox）、`source`（细源，仅作元数据）、`source_group = "non_tab"`、`coord_space = "skeleton_virtual_page"`、`bbox_format = "[x, y, x1, y1]"`、`bbox`、`width`、`height`、`page`（0 起）、`system_index`（1 起）、`cell_index`（水平/垂直中心落入的小节全局 cell `index`，不在任何小节框内为 `0`）、`mask_path`（`nontab_masks/<export_id>.png`）、`mask_ink_value = 255`、`context_path`（`contexts/<export_id>.png`）、`context_bbox`（`skeleton_virtual_page` 坐标的 `[x, y, x1, y1]`，含候选框、裁剪在虚拟页内）、`context_width`、`context_height`（与上下文 PNG 尺寸一致）。
-  - **context 是灰度虚拟页裁剪**：从 skeleton 工作灰度页（`gray`，非原图/非缩放图）按 `context_bbox` 裁出，保留谱线与邻近符头/文字，横向约 `2×deg`、纵向约 `1.5×deg` 的上下文余量；用途同 TAB context，**不作为模型输入、不含 truth/标签**。
+- **item JSON 字段**（`schema_version = 3`，2026-12-31 起；v2 无 gray，v1 无 context）：`kind = "nontab_glyph_training_item"`、`export_id`（形如 `pm_p1_x286_y421_w10_h26`，含页码与页面 bbox）、`source`（细源，仅作元数据）、`source_group = "non_tab"`、`coord_space = "skeleton_virtual_page"`、`bbox_format = "[x, y, x1, y1]"`、`bbox`、`width`、`height`、`page`（0 起）、`system_index`（1 起）、`cell_index`（水平/垂直中心落入的小节全局 cell `index`，不在任何小节框内为 `0`）、`mask_path`（`nontab_masks/<export_id>.png`）、`gray_path`（`gray/<export_id>.png`）、`mask_ink_value = 255`、`gray_polarity = "ink_dark"`、`context_path`（`contexts/<export_id>.png`）、`context_bbox`（`skeleton_virtual_page` 坐标的 `[x, y, x1, y1]`，含候选框、裁剪在虚拟页内）、`context_width`、`context_height`（与上下文 PNG 尺寸一致）。
+  - **gray 是逐字灰度裁剪**：从 skeleton 工作灰度页（`gray`，非原图/非缩放图）按候选 `bbox` 原尺寸裁出（ink 暗、纸亮；保留抗锯齿与页面灰度），尺寸恒为 `width × height`，与二值 mask 并存；属训练数据层，不保证等于当前产品二值分类器输入。
+  - **context 是灰度虚拟页裁剪**：从同一 `gray` 按 `context_bbox` 裁出，保留谱线与邻近符头/文字，横向约 `2×deg`、纵向约 `1.5×deg` 的上下文余量；用途同 TAB context，**不含 truth/标签**。
 - **宽版五个细源 `source` 与收集口径（训练导出专用宽口径，不改变生产判定）**：
   1. `multi_rest_count`（tag `mr`）：保留生产 `has_multirest_bar` 粗条几何门（避免普通音符符干大量误入），门内对谱线上方计数带用宽字高/字宽过滤提取连通域单字 `Glyph`（含未读出字形）。
   2. `printed_measure`（tag `pm`）：与生产 `number_tokens` 同源的单字候选（`Token.glyphs`，含未读出 token 的字形，不取聚合整数）。
@@ -62,9 +66,9 @@
 - 研究仓对全部正式 P/V 单元（规范路径 `assessment/<P|V>/<inst>/<unit>/manifest.json`，排除 `_` 开头目录）逐帧按 `manifest.images` 顺序调用产品 CLI（透传 `manifest.stitch_domain`、`instruments` 或 `rows`，与产品评估一致），输出到 `build/tmp/training/printed_digits/`（git 忽略）。
 - CLI 参数 `--source-groups`（可选 `tab` `non_tab` 组合，默认两者都纳入）控制写入清单的来源组；产品 CLI 本身一次同时导出 TAB 与非 TAB 文件。
 - 汇总 `manifest.jsonl`（canonical JSON，按 `(unit_key, source_group 序, source, cell_index, y, x, candidate_id)` 确定性排序，重复 `candidate_id` 拒绝静默去重并报错）：
-  - 公共字段：`candidate_id`（全局唯一 `<unit_key>:c<cell>:g<k>` 或 `<unit_key>:<export_id>`）、`export_id`、`unit`、`unit_key`、`cls`、`instrument`、`source`（细源：`tab` 或上述五个非 TAB 细源）、`source_group`（仅 `tab` 或 `non_tab`）、`page`（0 起）、`system`（1 起）、`cell_index`、`bbox`、`width`、`height`、`coord_space`（`tab_input` 或 `skeleton_virtual_page`）、`mask_path`（相对输出根目录）、`mask_sha256`、`context_path`（相对输出根目录）、`context_sha256`、`context_bbox`（与 `bbox` 同坐标系、`[x, y, x1, y1]`）、`context_width`、`context_height`、`export_schema_version`（当前 2）、`product_commit`、`product_exe_sha256`、`config_sha256`；
+  - 公共字段：`candidate_id`（全局唯一 `<unit_key>:c<cell>:g<k>` 或 `<unit_key>:<export_id>`）、`export_id`、`unit`、`unit_key`、`cls`、`instrument`、`source`（细源：`tab` 或上述五个非 TAB 细源）、`source_group`（仅 `tab` 或 `non_tab`）、`page`（0 起）、`system`（1 起）、`cell_index`、`bbox`、`width`、`height`、`coord_space`（`tab_input` 或 `skeleton_virtual_page`）、`mask_path`（相对输出根目录）、`mask_sha256`、`gray_path`（v3 起；相对输出根目录）、`gray_sha256`、`context_path`（相对输出根目录）、`context_sha256`、`context_bbox`（与 `bbox` 同坐标系、`[x, y, x1, y1]`）、`context_width`、`context_height`、`export_schema_version`（2 或 3；当前 3）、`product_commit`、`product_exe_sha256`、`config_sha256`；
   - 来源特有字段：`tab` 记录带真实 `tab_line_index`、`string` 与 `spacing`；`non_tab` 记录 `tab_line_index = -1`、`string = 0`、`spacing = 0.0`（仅占位对齐列结构，不表示弦信息）。
-- 研究侧 `build_manifest` 会交叉核验 `non_tab` 的 `page`/`system_index` 与 `skeleton.json` 的 `measures`/`systems` 一致（不一致直接报错），并校验所有 mask 与 context 文件存在且解析在导出目录内、尺寸与 `context_width/height` 一致、`context_bbox` 覆盖候选 `bbox`，分别计算 `mask_sha256` / `context_sha256`。
+- 研究侧 `build_manifest` 会交叉核验 `non_tab` 的 `page`/`system_index` 与 `skeleton.json` 的 `measures`/`systems` 一致（不一致直接报错），并校验所有 mask 与 context 文件存在且解析在导出目录内、尺寸与 `context_width/height` 一致、`context_bbox` 覆盖候选 `bbox`，分别计算 `mask_sha256` / `context_sha256`；对 schema 3 还校验 `gray_path` 存在、PNG 尺寸等于 `width × height`、`gray_polarity=ink_dark`，计算 `gray_sha256`。`extract.py` 同时接受 schema 2 与 3（旧导出无 gray 字段）。
 
 ### 2.4 研究仓人工审阅工作区（研究内部，非产品契约）
 

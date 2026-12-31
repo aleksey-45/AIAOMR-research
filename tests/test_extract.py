@@ -118,6 +118,8 @@ def _fake_export_out(root: Path) -> tuple[extract.UnitSpec, dict[str, Any]]:
             cbox = [max(0, bbox[0] - 5), max(0, bbox[1] - 5), bbox[2] + 5, bbox[3] + 5]
             rel_context = f"contexts/c{cell_idx}_g{k}.png"
             _make_png(export_dir / rel_context, cbox[2] - cbox[0], cbox[3] - cbox[1], 180)
+            rel_gray = f"gray/c{cell_idx}_g{k}.png"
+            _make_png(export_dir / rel_gray, w, h, 90)
             items.append(
                 {
                     "candidate_id": f"c{cell_idx}_g{k}",
@@ -128,6 +130,7 @@ def _fake_export_out(root: Path) -> tuple[extract.UnitSpec, dict[str, Any]]:
                     "tab_line_index": 0,
                     "string": 4,
                     "mask_path": rel,
+                    "gray_path": rel_gray,
                     "context_path": rel_context,
                     "context_bbox": cbox,
                     "context_width": cbox[2] - cbox[0],
@@ -135,8 +138,9 @@ def _fake_export_out(root: Path) -> tuple[extract.UnitSpec, dict[str, Any]]:
                 }
             )
         return {
-            "schema_version": 2,
+            "schema_version": 3,
             "kind": "tab_glyph_training_export",
+            "gray_polarity": "ink_dark",
             "cell_index": cell_idx,
             "coord_space": "tab_input",
             "bbox_format": "[x, y, x1, y1]",
@@ -174,6 +178,7 @@ def test_build_manifest_and_outputs_are_deterministic_and_label_free(tmp_path: P
     for r in recs_a:
         assert "label" not in r and "value" not in r and "fret" not in r
         assert r["mask_sha256"] == extract.sha256_file(out_a / r["mask_path"])
+        assert r["gray_sha256"] == extract.sha256_file(out_a / r["gray_path"])
         assert r["context_sha256"] == extract.sha256_file(out_a / r["context_path"])
         assert r["context_bbox"][0] <= r["bbox"][0]
         assert r["context_bbox"][1] <= r["bbox"][1]
@@ -203,6 +208,8 @@ def test_build_manifest_and_outputs_are_deterministic_and_label_free(tmp_path: P
     "corruption",
     [
         "missing_mask",
+        "missing_gray",
+        "bad_gray_size",
         "missing_context",
         "bad_context_bbox",
         "bad_bbox",
@@ -219,6 +226,18 @@ def test_build_manifest_fails_loud_on_corrupt_export(tmp_path: Path, corruption:
     if corruption == "missing_mask":
         (exp / c1["candidates"][0]["mask_path"]).unlink()
         with pytest.raises(FileNotFoundError):
+            extract.build_manifest(out, unit, run_info)
+        return
+    if corruption == "missing_gray":
+        (exp / c1["candidates"][0]["gray_path"]).unlink()
+        with pytest.raises(FileNotFoundError):
+            extract.build_manifest(out, unit, run_info)
+        return
+    if corruption == "bad_gray_size":
+        c1["candidates"][0]["gray_path"] = "gray/wrong_size.png"
+        _make_png(exp / "gray/wrong_size.png", 3, 3, 90)
+        c1_path.write_text(json.dumps(c1), encoding="utf-8")
+        with pytest.raises(ValueError, match="gray PNG 尺寸"):
             extract.build_manifest(out, unit, run_info)
         return
     if corruption == "missing_context":
@@ -244,6 +263,22 @@ def test_build_manifest_fails_loud_on_corrupt_export(tmp_path: Path, corruption:
     c1_path.write_text(json.dumps(c1), encoding="utf-8")
     with pytest.raises(ValueError):
         extract.build_manifest(out, unit, run_info)
+
+
+def test_v2_exports_without_gray_remain_readable(tmp_path: Path) -> None:
+    out = tmp_path / "v2"
+    unit, run_info = _fake_export_out(out)
+    exp = out / "raw/P/bass/u1/export"
+    for cell_path in sorted((exp / "cells").glob("cell_*.json")):
+        cell = json.loads(cell_path.read_text(encoding="utf-8"))
+        cell["schema_version"] = 2
+        cell.pop("gray_polarity", None)
+        for item in cell["candidates"]:
+            item.pop("gray_path", None)
+        cell_path.write_text(json.dumps(cell), encoding="utf-8")
+    recs, _ = extract.build_manifest(out, unit, run_info)
+    assert recs and all(r["export_schema_version"] == 2 for r in recs)
+    assert all("gray_path" not in r and "gray_sha256" not in r for r in recs)
 
 
 def test_outputs_reject_duplicate_candidate_ids_without_silent_dedupe(tmp_path: Path) -> None:
@@ -281,8 +316,10 @@ def _write_nontab_item(
     cbox = [max(0, x0 - 5), max(0, y0 - 5), x1 + 5, y1 + 5]
     rel_context = f"contexts/{export_id}.png"
     _make_png(export_dir / rel_context, cbox[2] - cbox[0], cbox[3] - cbox[1], 180)
+    rel_gray = f"gray/{export_id}.png"
+    _make_png(export_dir / rel_gray, w, h, 90)
     payload = {
-        "schema_version": 2,
+        "schema_version": 3,
         "kind": "nontab_glyph_training_item",
         "export_id": export_id,
         "source": source,
@@ -296,11 +333,13 @@ def _write_nontab_item(
         "system_index": system_index,
         "cell_index": cell_index,
         "mask_path": rel_mask,
+        "gray_path": rel_gray,
         "context_path": rel_context,
         "context_bbox": cbox,
         "context_width": cbox[2] - cbox[0],
         "context_height": cbox[3] - cbox[1],
         "mask_ink_value": 255,
+        "gray_polarity": "ink_dark",
     }
     path = export_dir / "nontab_items" / f"{export_id}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -356,6 +395,7 @@ def test_wide_manifest_combines_tab_and_nontab_groups_and_metadata(tmp_path: Pat
         for forbidden in ("label", "value", "fret", "bpm", "count", "pass", "digits"):
             assert forbidden not in r
         assert r["mask_sha256"] == extract.sha256_file(out / r["mask_path"])
+        assert r["gray_sha256"] == extract.sha256_file(out / r["gray_path"])
         assert r["context_sha256"] == extract.sha256_file(out / r["context_path"])
     for r in nontab:
         assert r["coord_space"] == "skeleton_virtual_page"
@@ -504,6 +544,7 @@ def test_timesig_exclusions_use_product_boxes_and_respect_coord_space(tmp_path: 
     c1["candidates"][0]["context_width"] = 20
     c1["candidates"][0]["context_height"] = 30
     _make_png(exp / c1["candidates"][0]["context_path"], 20, 30, 180)
+    _make_png(exp / c1["candidates"][0]["gray_path"], 10, 20, 90)
     (exp / "cells/cell_1.json").write_text(json.dumps(c1), encoding="utf-8")
 
     recs, _ = extract.build_manifest(out, unit, run_info)
