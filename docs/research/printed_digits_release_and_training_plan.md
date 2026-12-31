@@ -1,6 +1,6 @@
 # 印刷数字数据集：发布、清洗与桶设计
 
-日期：2026-12-31  状态：首轮发布包已发布（GitHub Release `dataset-2026-12-31`，含 2026-12-31 15:40 的 6 条标签修正与 dedup 视图）；训练标签仍待 truth 审计与二审。当前快照：候选 35,598、首轮标签 35,011（正类 28,977 + `other` 5,937 + `digit_fragment` 97）、`excluded_nondigit` 587、拍号排除 0；manifest sha256 `b486a16c…`，labels sha256 `40052938…`（`review/state/summary.md`，2026-12-31 15:40）。
+日期：2026-12-31  状态：首轮发布包已发布（GitHub Release `dataset-2026-12-31`；含 6 条标签修正、dedup 视图与 16:25 的逐字灰度重提取）；训练标签仍待 truth 审计与二审。当前快照：候选 35,598、首轮标签 35,011（正类 28,977 + `other` 5,937 + `digit_fragment` 97）、`excluded_nondigit` 587、拍号排除 0；manifest sha256 `ad8e05e0…`、labels sha256 `1f265f09…`；产品 `caf03306`（schema 3，逐字灰度）。
 
 ## 0. 命名与标识
 
@@ -85,11 +85,11 @@
 - **固定 split（按 unit）**：`train` = P 训练 21 单元（17,983）；`test` = P 留出 3 单元（3,786）；`external` = V 9 单元（6,615）；3 个派生/stress/低内容单元不进 clean。`P` 留出与 `V` 外部保持分开。
 - **11 类**：标签 `0–10`，`10` = `X`；`class-order.txt` 为 `0 1 2 3 4 5 6 7 8 9 X`。`other`、`digit_fragment`、`excluded_nondigit` 不进 clean，保留在 `original/`；拍号规则保留，本次无命中。
 - **画布**：产品一致的 **24×16** 灰度（高 24、宽 16），按产品口径做保长宽比 area-average letterbox + 5 抽头高斯模糊，再量化成 uint8；不为了像 MNIST 而改成 28×28。README 写明加载后做 L2 归一即可对齐产品 384 维特征。
-- **原版、clean 与 dedup 同时发**：`original/` 是首轮完整候选池（35,598 候选、35,011 条首轮标签、587 条排除、原生分辨率 mask/context、manifest/labels/exclusions）；`clean/` 是 11 类筛选后的自然训练视图（28,384 条）；`dedup/` 是从 `clean/` 派生的每张唯一归一化 16×24 图像一行视图（train 13,062 / test 2,264 / external 5,658，共 20,984）：同一图跨 set 时按 train → test → external 保留最小 `candidate_id`，test 只含 train 中没有的 P 留出图，无精确重复图跨 set。三者不重写 `original/`。
-- **溯源随包**：`clean/examples.csv` 逐行映射到 `candidate_id`、unit、source、`mask_sha256`；`clean/split.json` 固定 unit 列表与类别计数；`original/manifest.jsonl` 与 `labels.jsonl` 绑定 `manifest sha256 b486a16c…`。
+- **原版、clean 与 dedup 同时发**：`original/` 是首轮完整候选池（35,598 候选、35,011 条首轮标签、587 条排除、原生分辨率 mask + 逐字灰度 `gray` + context、manifest/labels/exclusions）；`clean/` 是 11 类筛选后的自然训练视图（28,384 条，由 `gray/` 归一化）；`dedup/` 是从 `clean/` 派生的每张唯一归一化 16×24 灰度图一行视图（train 17,420 / test 3,771 / external 6,615，共 27,806）：同一图跨 set 时按 train → test → external 保留最小 `candidate_id`，test 只含 train 中没有的 P 留出图，无精确重复图跨 set。三者不重写 `original/`。
+- **溯源随包**：`clean/examples.csv` 逐行映射到 `candidate_id`、unit、source、`mask_sha256`、`gray_sha256`；`clean/split.json` 固定 unit 列表与类别计数；`original/manifest.jsonl` 与 `labels.jsonl` 绑定 `manifest sha256 ad8e05e0…`。
 - **协议与引用**：与 MNIST 相同，数据包采用 CC BY-SA 3.0；保留完整 LICENSE 文本；引用 AIAOMR contributors (2026) 并注明 IDX 布局源自 MNIST（LeCun, Cortes & Burges）。
 
-与 MNIST 的必要差异：11 类含 `X`；24×16 而非 28×28；有 `external` 域外测试集；clean/dedup 的标签仍是首轮、未二审；`other`/数字残片未进主数组；P 内部有精确重复图（clean 中 P 留出 1,374/3,786 行即 36.3% 与训练 P 重合，V 为 0%），必须在实例级之外同时报 dedup 视图或 mask 去重级指标；clean 的 train 类别占比被重复行放大（`1` 按行 18.2%、按唯一图 7.8%）。
+与 MNIST 的必要差异：11 类含 `X`；24×16 而非 28×28；有 `external` 域外测试集；clean/dedup 的标签仍是首轮、未二审；`other`/数字残片未进主数组；灰度归一化后精确重复大幅减少（clean 中 P 留出与训练 P 仅 8/3,786 行、7 张唯一图重合，V 为 0%；train 内部重复 563 行），仍同时报实例级与 dedup 视图/去重级指标；clean 的 train 类别占比仍受 563 行重复影响（`1` 按行 18.2%、按唯一图约 18.6%）。
 
 ## 6. 已定与待定
 

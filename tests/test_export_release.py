@@ -72,3 +72,25 @@ def test_pixel_hash_is_stable_and_sensitive_to_pixels() -> None:
     assert export_release.pixel_hash(first) == export_release.pixel_hash(first.copy())
     assert export_release.pixel_hash(first) != export_release.pixel_hash(second)
 
+def test_normalize_gray_inverts_page_polarity_and_keeps_soft_edges(tmp_path) -> None:
+    from PIL import Image
+
+    path = tmp_path / "gray.png"
+    image = Image.new("L", (16, 24), 250)
+    for y in range(8, 16):
+        for x in range(6, 10):
+            image.putpixel((x, y), 5)
+    image.save(path)
+    canvas = export_release.normalize_gray(path, 16, 24)
+    assert canvas.shape == (24, 16)
+    assert int(canvas[12, 8]) > 180
+    assert int(canvas[0, 0]) < 40
+
+
+def test_normalize_gray_rejects_size_mismatch(tmp_path) -> None:
+    from PIL import Image
+
+    path = tmp_path / "gray.png"
+    Image.new("L", (10, 10), 255).save(path)
+    with pytest.raises(ValueError, match="!= manifest"):
+        export_release.normalize_gray(path, 16, 24)

@@ -210,19 +210,11 @@ def _area_weights(src: int, dst: int) -> np.ndarray:
     return matrix
 
 
-def normalize_mask(mask_path: Path, expected_width: int, expected_height: int) -> np.ndarray:
-    """Mirror the product 16x24 canvas: area-average letterbox, then 5-tap blur."""
-    with Image.open(mask_path) as source:
-        if source.size != (expected_width, expected_height):
-            raise ValueError(
-                f"{mask_path}: size {source.size} != manifest "
-                f"({expected_width}, {expected_height})"
-            )
-        pixels = np.asarray(source.convert("L"), dtype=np.uint8)
-    ink = (pixels >= 128).astype(np.float64)
+def _normalize_ink(ink: np.ndarray, source_desc: str) -> np.ndarray:
+    """Area-average letterbox into 16x24 (ink bright 0..1), then 5-tap blur."""
     src_h, src_w = ink.shape
     if src_h <= 0 or src_w <= 0:
-        raise ValueError(f"{mask_path}: empty mask")
+        raise ValueError(f"{source_desc}: empty glyph crop")
     scale = min(CANVAS_WIDTH / src_w, CANVAS_HEIGHT / src_h)
     resized_w = max(1, min(CANVAS_WIDTH, int(math.floor(src_w * scale + 0.5))))
     resized_h = max(1, min(CANVAS_HEIGHT, int(math.floor(src_h * scale + 0.5))))
@@ -243,6 +235,30 @@ def normalize_mask(mask_path: Path, expected_width: int, expected_height: int) -
         blurred += weight * padded[index : index + CANVAS_HEIGHT, :]
     quantized = np.floor(blurred * np.float32(255.0) + np.float32(0.5))
     return np.clip(quantized, 0, 255).astype(np.uint8)
+
+
+def normalize_mask(mask_path: Path, expected_width: int, expected_height: int) -> np.ndarray:
+    """Binary-mask fallback for v2 snapshots (ink=255, paper=0 -> ink bright)."""
+    with Image.open(mask_path) as source:
+        if source.size != (expected_width, expected_height):
+            raise ValueError(
+                f"{mask_path}: size {source.size} != manifest "
+                f"({expected_width}, {expected_height})"
+            )
+        pixels = np.asarray(source.convert("L"), dtype=np.uint8)
+    return _normalize_ink((pixels >= 128).astype(np.float64), str(mask_path))
+
+
+def normalize_gray(gray_path: Path, expected_width: int, expected_height: int) -> np.ndarray:
+    """Grayscale glyph crop (page polarity: ink dark, paper bright) -> ink-bright 16x24."""
+    with Image.open(gray_path) as source:
+        if source.size != (expected_width, expected_height):
+            raise ValueError(
+                f"{gray_path}: size {source.size} != manifest "
+                f"({expected_width}, {expected_height})"
+            )
+        gray = np.asarray(source.convert("L"), dtype=np.float64)
+    return _normalize_ink((255.0 - gray) / 255.0, str(gray_path))
 
 
 def _write_gzip(path: Path, payload: bytes) -> None:
@@ -330,6 +346,7 @@ def load_snapshot(data_root: Path):
     uncovered = manifest_ids - set(labels_by_id) - exclusion_ids
     if uncovered:
         raise ValueError(f"{len(uncovered)} candidates have neither label nor exclusion")
+    first_label = labels[0] if labels else {}
     meta = {
         "manifest_sha256": manifest_sha,
         "labels_sha256": sha256_file(labels_path),
@@ -337,6 +354,8 @@ def load_snapshot(data_root: Path):
         "manifest_rows": len(manifest_rows),
         "label_rows": len(labels),
         "exclusion_rows": len(exclusions),
+        "product_commit": first_label.get("product_commit", ""),
+        "product_exe_sha256": first_label.get("product_exe_sha256", ""),
     }
     return manifest_rows, labels_by_id, exclusions, meta
 
@@ -360,6 +379,7 @@ def build_clean(
     labels_by_split: dict[str, np.ndarray] = {}
     examples: list[dict[str, Any]] = []
     pixel_items: list[tuple[str, str, str]] = []
+    hashes_by_split: dict[str, list[str]] = {}
     for split in SPLIT_ORDER:
         units = set(splits[split])
         chosen = [
@@ -374,14 +394,22 @@ def build_clean(
             raise ValueError(f"split {split} has no positive rows")
         images = np.empty((len(chosen), CANVAS_HEIGHT, CANVAS_WIDTH), dtype=np.uint8)
         labels = np.empty((len(chosen),), dtype=np.uint8)
+        hashes_by_split[split] = []
         for index, row in enumerate(chosen):
             cid = row["candidate_id"]
             label = labels_by_id[cid]["label"]
-            images[index] = normalize_mask(
-                data_root / row["mask_path"], int(row["width"]), int(row["height"])
-            )
+            if row.get("gray_path"):
+                images[index] = normalize_gray(
+                    data_root / row["gray_path"], int(row["width"]), int(row["height"])
+                )
+            else:
+                images[index] = normalize_mask(
+                    data_root / row["mask_path"], int(row["width"]), int(row["height"])
+                )
             labels[index] = CLASS_INDEX[label]
-            pixel_items.append((pixel_hash(images[index]), label, cid))
+            digest = pixel_hash(images[index])
+            hashes_by_split[split].append(digest)
+            pixel_items.append((digest, label, cid))
             examples.append(
                 {
                     "set": split,
@@ -397,6 +425,8 @@ def build_clean(
                     "height": row["height"],
                     "mask_sha256": row["mask_sha256"],
                     "mask_path": row["mask_path"],
+                    "gray_sha256": row.get("gray_sha256", ""),
+                    "gray_path": row.get("gray_path", ""),
                 }
             )
         write_idx_images(out_dir / f"{split}-images-idx3-ubyte.gz", images)
@@ -438,6 +468,8 @@ def build_clean(
         "height",
         "mask_sha256",
         "mask_path",
+        "gray_sha256",
+        "gray_path",
     ]
     with (out_dir / "examples.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fieldnames, lineterminator="\n")
@@ -471,8 +503,16 @@ def build_clean(
     )
     write_preview(out_dir / "preview.png", out_dir, labels_by_split["train"])
     copy_license(out_dir)
-    write_clean_readme(out_dir, splits, excluded_units, meta, totals, class_counts)
-    return {"totals": totals, "class_counts": class_counts}
+    train_hashes = set(hashes_by_split["train"])
+    overlap = {
+        "test_rows": sum(1 for digest in hashes_by_split["test"] if digest in train_hashes),
+        "test_unique": len(set(hashes_by_split["test"]) & train_hashes),
+        "external_rows": sum(
+            1 for digest in hashes_by_split["external"] if digest in train_hashes
+        ),
+    }
+    write_clean_readme(out_dir, splits, excluded_units, meta, totals, class_counts, overlap)
+    return {"totals": totals, "class_counts": class_counts, "overlap": overlap}
 
 
 def write_preview(path: Path, out_dir: Path, labels: np.ndarray) -> None:
@@ -518,16 +558,19 @@ def write_clean_readme(
     meta: dict[str, Any],
     totals: dict[str, int],
     class_counts: dict[str, dict[str, int]],
+    overlap: dict[str, int],
 ) -> None:
     total = sum(totals.values())
     lines = [
         "# Printed Digits — clean 11-class set",
         "",
         "This directory is the cleaned training view of the Printed Digits release: only",
-        "positive glyphs (`0`–`9` and `X`) are included, split by unit. It follows the MNIST",
-        "distribution style: one gzip-compressed IDX file for images and one for labels per",
-        "set. MNIST carries no dataset version number, and neither does this release; it is",
-        "identified by the manifest hash below.",
+        "positive glyphs (`0`–`9` and `X`) are included, split by unit. Images are normalized",
+        "from the per-glyph native grayscale crops (`gray/*.png` in the raw export; the binary",
+        "masks are kept alongside them). It follows the MNIST distribution style: one",
+        "gzip-compressed IDX file for images and one for labels per set. MNIST carries no",
+        "dataset version number, and neither does this release; it is identified by the",
+        "manifest hash below.",
         "",
         f"- Manifest sha256: `{meta['manifest_sha256']}`",
         f"- Labels sha256: `{meta['labels_sha256']}`",
@@ -575,9 +618,9 @@ def write_clean_readme(
         "- Not in clean: " + ", ".join(f"`{u}`" for u in excluded_units),
         "",
         "`train`, `test` and `external` are unit-disjoint, but P holdout units can share exact",
-        "glyph masks with training P units; V has zero exact-mask overlap with P. In this",
-        "snapshot 1,374 of 3,786 test rows (835 unique images) have a pixel-identical copy in",
-        "train. Keep `mask_sha256` in `examples.csv` and report both instance-level and",
+        "glyph images with training P units; V has zero exact-image overlap with P. In this",
+        f"snapshot {overlap['test_rows']:,} of {totals['test']:,} test rows ({overlap['test_unique']:,} unique images) have a pixel-identical copy in",
+        "train. Keep `mask_sha256`/`gray_sha256` in `examples.csv` and report both instance-level and",
         "deduplicated results; the `dedup/` directory of the combined release provides one",
         "row per unique normalized image, with `test` restricted to images absent from train.",
         "The excluded units above are derived/stress/low-content units:",
@@ -586,24 +629,26 @@ def write_clean_readme(
         "",
         "## Preprocessing",
         "",
-        "Each image starts from the product binary mask (ink = 255, paper = 0). The 16×24",
-        "canvas mirrors the product classifier input:",
+        "Each image starts from the per-glyph native grayscale crop (`gray/*.png`, page",
+        "polarity: ink dark, paper bright); for older snapshots without `gray/` the binary",
+        "mask is used as a fallback. The 16×24 canvas is built as:",
         "",
-        "1. preserve aspect ratio, scale with area-average resampling into 16×24 (letterbox, centered);",
-        "2. apply the 5-tap separable Gaussian blur `1/16, 4/16, 6/16, 4/16, 1/16` with edge replication;",
-        "3. round to uint8 (0–255) and store row-major.",
+        "1. invert the page gray so ink is bright (`255 - gray`), keeping anti-aliasing and page texture;",
+        "2. preserve aspect ratio, scale with area-average resampling into 16×24 (letterbox, centered);",
+        "3. apply the 5-tap separable Gaussian blur `1/16, 4/16, 6/16, 4/16, 1/16` with edge replication;",
+        "4. round to uint8 (0–255) and store row-major.",
         "",
-        "The product then L2-normalizes the 384-vector. To reproduce its feature exactly,",
-        "divide the stored image by 255 and L2-normalize; the C++ path uses float32 before",
-        "the uint8 export, so small quantization differences remain. Raw native-resolution",
-        "masks and contexts are in the `original/` archive of the combined release.",
+        "This is a data-layer grayscale representation: it preserves page gray and anti-aliasing",
+        "rather than using only the binarized mask. It is not guaranteed to equal the current",
+        "product binary classifier input. Raw native-resolution gray crops, masks and contexts",
+        "are in the `original/` archive of the combined release.",
         "",
         "## Provenance and status",
         "",
         "- Source snapshot: first-pass cleaned candidates, 2026-12-31 (+08:00);",
         f"  manifest {meta['manifest_rows']:,} candidates; labels {meta['label_rows']:,}; exclusions {meta['exclusion_rows']:,}.",
-        "- Product commit `7f1b57a592abcb22983cfaffaed624f23d0386c4`; exe sha256",
-        "  `42dbf6cf2d4d73951d5d941120127ac8e4a2c8f9cb951d20fe7da3c31761ffa7`.",
+        f"- Product commit `{meta['product_commit']}`; exe sha256",
+        f"  `{meta['product_exe_sha256']}`.",
         "- Labels are **first pass and have not been second-reviewed**; this is the",
         "  training-ready subset after filtering, not a final benchmark claim.",
         "- Correction: six first-pass train labels were fixed on 2026-12-31 after",
@@ -706,6 +751,8 @@ def build_dedup(
         "height",
         "mask_sha256",
         "mask_path",
+        "gray_sha256",
+        "gray_path",
         "dedup_group_size",
         "dedup_group_sets",
     ]
@@ -748,6 +795,8 @@ def build_dedup(
                     "height": row["height"],
                     "mask_sha256": row["mask_sha256"],
                     "mask_path": row["mask_path"],
+                    "gray_sha256": row.get("gray_sha256", ""),
+                    "gray_path": row.get("gray_path", ""),
                     "dedup_group_size": row["dedup_group_size"],
                     "dedup_group_sets": row["dedup_group_sets"],
                 }
@@ -881,7 +930,7 @@ def write_dedup_readme(
         "| `class-order.txt` | 11 | label names | — |",
         "| `preview.png` | 132 | first 12 training images per class | — |",
         "",
-        "`examples.csv` has the same columns as `clean/examples.csv` plus",
+        "`examples.csv` has the same columns as `clean/examples.csv` (including `gray_path`/`gray_sha256`) plus",
         "`dedup_group_size` (rows across clean/ sharing this normalized image) and",
         "`dedup_group_sets` (which sets the group occurred in, e.g. `train+test`).",
         "",
@@ -979,9 +1028,9 @@ def build_original(
         f"{status_counts.get('excluded_timesig', 0):,} `excluded_timesig`).",
         "- `timesig_exclusions.json` — optional time-signature exclusion list (empty in this release).",
         "- `raw/<unit>/export/` — product-exported glyph masks (`glyphs/`, `nontab_masks/`),",
-        "  page context crops (`contexts/`), and per-candidate export records (`cells/`,",
-        "  `nontab_items/`). `mask_path` and `context_path` in the manifest resolve from",
-        "  this directory.",
+        "  per-glyph grayscale crops (`gray/`), page context crops (`contexts/`), and",
+        "  per-candidate export records (`cells/`, `nontab_items/`). `mask_path`, `gray_path`",
+        "  and `context_path` in the manifest resolve from this directory.",
         "- `raw/<unit>/run_info.json` — extraction provenance for the unit.",
         "",
         "The product `dump/` output and run logs are not included. No truth files, V frames",
@@ -1003,10 +1052,11 @@ def build_original(
         "",
         "## How this differs from `clean/`",
         "",
-        "`clean/` keeps only the 11 positive classes (`0`–`9`, `X`), normalizes masks to the",
-        "product 16×24 canvas, and applies the fixed unit-level train/test/external split.",
-        "`dedup/` is derived from `clean/`: one row per unique normalized 16×24 image, with",
-        "shared images kept in the earliest set so `test` differs from `train`.",
+        "`clean/` keeps only the 11 positive classes (`0`–`9`, `X`), normalizes the per-glyph",
+        "grayscale crops to the fixed 16×24 canvas, and applies the fixed unit-level",
+        "train/test/external split.",
+        "`dedup/` is derived from `clean/`: one row per unique normalized 16×24 grayscale image,",
+        "with shared images kept in the earliest set so `test` differs from `train`.",
         "`original/` keeps the untouched candidate pool, including `other`, `digit_fragment`",
         f"and all {meta['exclusion_rows']} exclusions; it has no split.",
         "",
@@ -1046,9 +1096,11 @@ def write_top_readme(
         "cleaning snapshot (2026-12-31 +08:00).",
         "",
         f"- `original/` — full first-pass candidate pool (**{meta['manifest_rows']:,}** candidates):",
-        "  native-resolution masks and contexts, manifest, first-pass labels and exclusions.",
+        "  native-resolution binary masks, per-glyph grayscale crops, contexts, manifest,",
+        "  first-pass labels and exclusions.",
         f"- `clean/` — 11-class natural-distribution set (**{total:,}** positive glyphs) in",
-        "  MNIST-style IDX files, split by unit into train / test / external.",
+        "  MNIST-style IDX files, split by unit into train / test / external; normalized from",
+        "  the per-glyph grayscale crops (`gray/`).",
         f"- `dedup/` — one row per unique normalized 16×24 image (**{dedup_total:,}** rows;",
         f"  train {dedup_totals['train']:,}, test {dedup_totals['test']:,}, external {dedup_totals['external']:,}):",
         "  a strict unseen-glyph view for evaluation and deduplicated-training ablations.",
@@ -1056,11 +1108,13 @@ def write_top_readme(
         "This release has no version number, matching MNIST. It is identified by the",
         f"manifest sha256 `{meta['manifest_sha256']}` and the labels sha256",
         f"`{meta['labels_sha256']}`. The release date is 2026-12-31; the source product",
-        "commit is `7f1b57a592abcb22983cfaffaed624f23d0386c4`.",
+        f"commit is `{meta['product_commit']}`.",
         "",
-        "Correction: six first-pass train labels were fixed on 2026-12-31 after",
-        "pixel-identical images were found with conflicting labels. The labels sha256 and",
-        "train class counts reflect that correction; labels remain first pass and have",
+        "Snapshot update (2026-12-31): per-glyph grayscale crops (`gray/`) are now part of",
+        "the export; clean/ and dedup/ are normalized from these native gray crops, so their",
+        "pixel hashes and duplicate statistics differ from the earlier binary-mask-derived",
+        "snapshot. Six first-pass train labels fixed earlier after pixel-identical images",
+        "were found with conflicting labels remain fixed; labels remain first pass and have",
         "not been second-reviewed.",
         "",
         "## Layout",
@@ -1070,7 +1124,7 @@ def write_top_readme(
         "├── README.md",
         "├── LICENSE",
         "├── SHA256SUMS",
-        "├── original/      # first-pass pool, raw masks/contexts, labels, exclusions",
+        "├── original/      # first-pass pool, raw masks/gray/contexts, labels, exclusions",
         "├── clean/         # 0-9 + X, IDX train/test/external, examples.csv, split.json",
         "└── dedup/         # one row per unique normalized image, IDX + split.json + README",
         "```",
@@ -1094,7 +1148,7 @@ def write_top_readme(
         "",
         "## Natural vs deduplicated",
         "",
-        "In `clean/`, 1,374 of 3,786 test rows (36.3%; 835 unique images) are pixel-identical",
+        f"In `clean/`, {pairs['train_test']['test_rows']:,} of {totals['test']:,} test rows ({pairs['train_test']['groups']:,} unique images) are pixel-identical",
         "to a training image, because the same glyph recurs across unit boundaries; external",
         f"has {pairs['train_external']['external_rows']:,} such rows. The `dedup/` view keeps one row per unique",
         "normalized image: if an image appears in several sets, the earliest set (train,",

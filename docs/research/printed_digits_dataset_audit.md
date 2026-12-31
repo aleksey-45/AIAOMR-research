@@ -1,6 +1,6 @@
 # Printed Digits 候选数据集与清洗工作区审计（2026-12-30）
 
-状态：工作笔记 / 数据审计，不是训练结果，也不含人工签核结论。当前阶段是“最终候选池 + 首轮人工清洗（未二审）”。**最新状态见文末“2026-12-31 15:40 逐像素冲突修正与 dedup 视图”**；文中更早时间的候选数、`uncertain`、`excluded_nondigit` 等为历史记录，`uncertain` 为旧名。
+状态：工作笔记 / 数据审计，不是训练结果，也不含人工签核结论。当前阶段是“最终候选池 + 首轮人工清洗（未二审）”。**最新状态见文末“2026-12-31 16:25 逐字灰度重提取与发布”**；文中更早时间的候选数、`uncertain`、`excluded_nondigit` 等为历史记录，`uncertain` 为旧名。
 
 关联：[printed_digits README](../../tools/training/printed_digits/README.md)、[product-research.md](../contracts/product-research.md)、产品仓 AIAOMR。本次审计同时产生了产品仓 commit `3ba5c00a`（上下文裁剪导出，schema v2）；2026-12-30 晚些时候又新增 `V/bass/nan_hai`、`V/bass/tokyo_flash` 两个 V 单元（产品 `d7f4e20b`、`42209918`，仅 docs/assessment，exe 不变），已合并进数据集与审阅工作区，本审计同步更新为 36 单元口径（像素/truth 分析均在合并后清单上重跑，输出在 `build/tmp/training/printed_digits/recovery/*_36units.*`）。
 
@@ -155,3 +155,15 @@ review/
 - **dedup 视图**：新增 `dedup/` 与 `printed-digits-dedup.zip`。按归一化 16×24 像素哈希分组，每组保留一行；同一图跨 set 时按 train → test → external 优先，保留最早 set 中最小 `candidate_id`。train 13,062、test 2,264（只含 train 中没有的 P 留出图）、external 5,658，共 20,984 张唯一图；无精确重复图跨 set。丢弃：train 4,921、test 1,522、external 957；test 的 class 1 从 715 行降到 84 行，class 7 从 431 降到 181，X 从 126 降到 74。dedup 是未见字形评测与去重训练消融的次级视图，`clean/` 仍是自然分布主视图。
 - **发布**：original / clean / combined 已按修正标签重建，并新增 dedup 包；四个 zip 与四个 `.sha256` 上传到 GitHub Release `dataset-2026-12-31`。发布说明记录 6 条标签修正与 1,374/835 的精确重合。
 - **未做**：二审与 truth 对齐、`PREREG.md`、训练 harness 与权重回流；本轮只修标签、补 dedup 视图并重发数据。
+
+
+## 2026-12-31 16:25 逐字灰度重提取与发布
+
+- **动机**：二值 mask 归一化会抹掉页面灰度与抗锯齿，且印刷字形在不同歌间天然复用，导致大量逐像素重复；数据层应保留灰度，不再由产品当前二值分类器输入反推数据形态。
+- **产品改动**：产品 commit `caf03306`（已推 `origin`）使 `--dump-training-glyphs` 在保留二值 mask/context 的同时，为 TAB 与非 TAB 每个候选追加同 bbox 的 `gray/*.png`（来自 `tab_input` / skeleton 工作灰度页；ink 暗、纸亮；原尺寸），JSON 增加 `gray_path`、`gray_polarity="ink_dark"`，两类导出升 `schema_version=3`。C++ measure/skeleton 全量单测通过（132 用例 / 4,929 断言；87 用例 / 92,356 断言）。研究仓 `extract.py` 0.4.0 兼容 v2/v3：v3 校验 `gray_path`、灰度 PNG 尺寸 = bbox、`gray_polarity`，并记录 `gray_sha256`。
+- **重提取与候选池冻结**：36 单元全量重提取（产品 `caf03306`、exe `1a3091fd…`、extract 0.4.0、schema 3）得到 **35,687** 个未标候选；其中 35,598 个与已发布池 ID 完全一致，另有 89 个新增（88 个窄 `printed_measure` + 1 个 `repeat_ending`，主要来自 V 单元）不在此前标签/排除中。为不把未标候选塞进已冻结池，按旧池 35,598 个 candidate_id 冻结 manifest 并剪掉这 89 个的 raw 文件；这 89 个暂不纳入本快照，待单独审核。
+- **标签迁移**：35,011 条标签值、逐类计数、`recorded_at` 不变，仅重绑 `manifest_sha256`、`product_commit`、`product_exe_sha256`、`mask_sha256`、`export_schema_version=3`；587 条排除清单不变。manifest sha256 `ad8e05e035e756bebffddb650e6bbe66dd6ded5cb8d0a5d1382da156c0075e5b`；labels sha256 `1f265f091718db36d40f8a15e1bc00be39b1709459578ab9604ba0cd13ba8fe1`。仍为首轮标签、未二审。
+- **clean 改为灰度归一化**：`gray/` 先反相为 ink-bright（保留抗锯齿与页面灰度/噪声），再按原 16×24 area-average letterbox + 5-tap blur + uint8 量化；总 28,384、逐类计数与 split 不变。精确重复大幅减少：train 17,983 行 → 17,420 唯一图（重复 563 行）；test 3,786 行 → 3,778 唯一图，其中与 train 逐像素相同仅 **8 行 / 7 张唯一图**（V 0）；此前二值快照为 1,374 行 / 835 张。说明逐像素重复主要由二值化抹平差异造成，灰度显著降低但未完全消除。`clean` 是数据层灰度输入，不保证等于产品当前二值分类器输入。
+- **dedup 视图（灰度）**：每张唯一归一化图一行；train 17,420、test 3,771（只含 train 中没有的 P 留出图）、external 6,615，共 **27,806**；丢弃 train 563、test 15、external 0；无精确重复图跨 set。`dedup/` 仍为未见字形评测与去重训练消融的次级视图。
+- **发布**：original（120.1 MB，raw 含 `gray/`）、clean（10.5 MB）、dedup（10.5 MB）、combined（144.9 MB）重建并刷新 GitHub Release `dataset-2026-12-31`；发布说明更新 manifest/labels hash、产品 commit、灰度快照与精确重复新数字。
+- **未做**：对 89 个新出现未标候选的审核/纳入；二审与 truth 对齐；`PREREG.md`、训练 harness 与权重回流。
