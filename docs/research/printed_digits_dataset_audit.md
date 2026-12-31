@@ -1,6 +1,6 @@
 # Printed Digits 候选数据集与清洗工作区审计（2026-12-30）
 
-状态：工作笔记 / 数据审计，不是训练结果，也不含人工签核结论。当前阶段是“最终候选池 + 首轮人工清洗（未二审）”。**最新状态见文末“2026-12-30 23:00 最终清洗”**；文中早于该时间的候选数、`uncertain`、`excluded_nondigit` 等为历史记录，`uncertain` 为旧名。
+状态：工作笔记 / 数据审计，不是训练结果，也不含人工签核结论。当前阶段是“最终候选池 + 首轮人工清洗（未二审）”。**最新状态见文末“2026-12-31 15:40 逐像素冲突修正与 dedup 视图”**；文中更早时间的候选数、`uncertain`、`excluded_nondigit` 等为历史记录，`uncertain` 为旧名。
 
 关联：[printed_digits README](../../tools/training/printed_digits/README.md)、[product-research.md](../contracts/product-research.md)、产品仓 AIAOMR。本次审计同时产生了产品仓 commit `3ba5c00a`（上下文裁剪导出，schema v2）；2026-12-30 晚些时候又新增 `V/bass/nan_hai`、`V/bass/tokyo_flash` 两个 V 单元（产品 `d7f4e20b`、`42209918`，仅 docs/assessment，exe 不变），已合并进数据集与审阅工作区，本审计同步更新为 36 单元口径（像素/truth 分析均在合并后清单上重跑，输出在 `build/tmp/training/printed_digits/recovery/*_36units.*`）。
 
@@ -146,3 +146,12 @@ review/
 - **tracked**：`labels/first_pass_20261230_v2.jsonl`（35,011 条）、`nondigit_exclusions_20261230_v2.jsonl`（587 条）。
 - **历史记录**：v1 快照（34,833）、v2 迁移（34,721，含旧 `uncertain` 121）、旧 `excluded_nondigit` 24,347 等不改写；以本节与 `review/state/summary.md` 为准。
 - **未做**：二审与 truth 对齐、`PREREG.md`（发布包已有 `split.json`）、训练 harness 与权重回流；研究仓已提交并推送（`AIAOMR-research`）；产品仓 `origin` 已 push、`hust` 仍落后。
+
+## 2026-12-31 15:40 逐像素冲突修正与 dedup 视图
+
+- **逐像素重复**：对 `clean` 的 16×24 归一化图像做 SHA-256，28,384 行对应 20,984 张唯一图；train 17,983 行 / 13,062 张、test 3,786 行 / 3,099 张、external 6,615 行 / 5,658 张。test 有 1,374 行（36.3%，835 张唯一图）与 train 逐像素相同；external 与 train 为 0。raw `mask_sha256` 与归一化像素哈希几乎等价（train 仅多 1 对碰撞）。
+- **6 组同图不同标签**：train 内部 3 组、train/test 跨 split 3 组。逐张核对字形后，train 侧 6 条均与图像不符，已更正为：`P/bass/doukoukai:c100:g1` 5→7；`P/bass/doukoukai:c88:g4` 3→4；`P/bass/doukoukai:c88:g5` 3→5；`P/bass/staff_gallery:c46:g4` 1→5；`P/bass/tenkyuu:c124:g1` 3→5；`P/bass/tenkyuu:c124:g4` 5→0。3 组跨 split 冲突的 test 侧标签（`night_dancer:c20:g5`=5、`black_shout:c136:g6`=5、`black_shout:c103:g3`=0）与字形一致，未改。审阅预览 PNG 移到正确标签目录后重跑 `review sync`；其余标签的 `recorded_at` 保留。仍未二审（35,011 条全部 `unverified_second_review`）。
+- **修正后计数**：总 35,598；标签 35,011；正类 28,977（0=2,157 1=4,824 2=2,667 3=3,488 4=2,204 5=4,601 6=2,616 7=2,639 8=1,994 9=1,172 X=615）+ `other` 5,937 + `digit_fragment` 97；`excluded_nondigit` 587；拍号排除 0。manifest sha256 仍为 `b486a16c…`；labels sha256 变为 `4005293811c65729cadbd1ed90119c0f100a74fdfaa5b4c4d328f5e5d83edc10`。clean train 逐类计数变为 0=1,417 1=3,269 2=1,533 3=2,019 4=1,126 5=3,089 6=1,510 7=1,611 8=1,227 9=712 X=470；test/external 不变。
+- **dedup 视图**：新增 `dedup/` 与 `printed-digits-dedup.zip`。按归一化 16×24 像素哈希分组，每组保留一行；同一图跨 set 时按 train → test → external 优先，保留最早 set 中最小 `candidate_id`。train 13,062、test 2,264（只含 train 中没有的 P 留出图）、external 5,658，共 20,984 张唯一图；无精确重复图跨 set。丢弃：train 4,921、test 1,522、external 957；test 的 class 1 从 715 行降到 84 行，class 7 从 431 降到 181，X 从 126 降到 74。dedup 是未见字形评测与去重训练消融的次级视图，`clean/` 仍是自然分布主视图。
+- **发布**：original / clean / combined 已按修正标签重建，并新增 dedup 包；四个 zip 与四个 `.sha256` 上传到 GitHub Release `dataset-2026-12-31`。发布说明记录 6 条标签修正与 1,374/835 的精确重合。
+- **未做**：二审与 truth 对齐、`PREREG.md`、训练 harness 与权重回流；本轮只修标签、补 dedup 视图并重发数据。

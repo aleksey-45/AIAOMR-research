@@ -11,13 +11,14 @@ AIAOMR 的研究与离线训练仓库，与产品仓 [AIAOMR](https://github.com
 | 资源 | 内容 |
 |---|---|
 | `printed-digits-original.zip` | 完整首轮快照：**35,598** 个候选；原生分辨率 mask、context 裁片、`manifest.jsonl`、**35,011** 条首轮标签、587 条排除 |
-| `printed-digits-clean.zip` | 11 类（`0–9` + `X`）训练视图，MNIST 风格 gzip IDX：**28,384** 张；`train` 17,983、`test` 3,786、`external` 6,615 |
-| `printed-digits.zip` | `original/` + `clean/` 合并包 |
+| `printed-digits-clean.zip` | 11 类（`0–9` + `X`）自然分布训练视图，MNIST 风格 gzip IDX：**28,384** 张；`train` 17,983、`test` 3,786、`external` 6,615 |
+| `printed-digits-dedup.zip` | 逐像素去重视图：每张唯一归一化 16×24 图像一行；`train` 13,062、`test` 2,264（仅保留 train 中不存在的 P 留出字形）、`external` 5,658；共 **20,984** 张，无精确重复图跨 set |
+| `printed-digits.zip` | `original/` + `clean/` + `dedup/` 合并包 |
 
 - **许可**：数据与标签按 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) 提供，与 MNIST 的协议相同；代码为 Apache-2.0。
-- **状态**：标签为首轮人工结果，**尚未二审**；`clean` 已做类别过滤和 unit 级防泄漏划分，但还不是最终 benchmark。
+- **状态**：标签为首轮人工结果，**尚未二审**；2026-12-31 修正了 6 条由逐像素重复冲突暴露的 train 标签（labels sha256 更新为 `40052938…`），`clean` 的 train 类别计数随之变化。`clean` 保留自然分布（P 留出与训练 P 仍有 1,374 行 / 835 张精确重复图），`dedup` 是用于未见字形评测和去重训练消融的次级视图；两者都不是最终 benchmark。
 - **来源**：产品 commit `7f1b57a5`、manifest sha256 `b486a16c…`、exe sha256 `42dbf6cf…`；不包含产品 dump、truth、V 帧或整页 assessment 原件。
-- **包内文档**：`original/README.md`、`clean/README.md`、`LICENSE` 与 `SHA256SUMS`；发布约定见 [发布、清洗与桶设计](docs/research/printed_digits_release_and_training_plan.md)。
+- **包内文档**：`original/README.md`、`clean/README.md`、`dedup/README.md`、`LICENSE` 与 `SHA256SUMS`；发布约定见 [发布、清洗与桶设计](docs/research/printed_digits_release_and_training_plan.md)。
 
 ## 仓库内容
 
@@ -68,7 +69,7 @@ python -m venv .venv
 ## 当前进度（2026-12-31）
 
 - 首轮人工清洗完成：35,598 个候选全部有确定归类（35,011 条标签 + 587 条排除）；`other` 为独立研究池，数字残片单列，均不入 `clean` 训练集。
-- 发布包已生成并发布：`original/`（完整首轮池）+ `clean/`（11 类，按 unit 固定 train/test/external）。
+- 发布包已生成并发布：`original/`（完整首轮池）+ `clean/`（11 类，按 unit 固定 train/test/external）+ `dedup/`（每张唯一归一化图像一行；test 去除与 train 精确相同的图）；已修复 6 条逐像素冲突标签并刷新 release。
 - 尚未完成：truth 网格审计与 X 真值对齐、测试集二审、`PREREG.md`、训练 harness 与模型；因此当前数据可训练，但不应被当作最终 benchmark。
 - 产品仓 `origin` 已同步；`hust` 镜像仍落后。
 

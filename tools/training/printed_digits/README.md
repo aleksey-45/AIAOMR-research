@@ -1,6 +1,6 @@
 # Printed Digits 训练任务（0–9 + X 统一 11 类）
 
-状态：**首轮人工清洗已完成；未做 truth 预标与二审**（2026-12-31）。最终候选池 **35,598**，已标 **35,011**（正类 28,977 + `other` 5,937 + **数字残片 `digit_fragment` 97**）；`excluded_nondigit` 587；拍号排除 0（唯一误命中已纠正为标签 `1`）；所有候选均已有确定归类。原 `uncertain` 已更名为 `digit_fragment`，不再设 uncertain 分区；当前 manifest sha256 `b486a16c…`，标签已重绑。最新以 `build/tmp/training/printed_digits/review/state/summary.md` 为准；历史记录中的 `uncertain` 为旧名。数据集盘点、清洗顺序与产品研究支持缺口见 [printed_digits_dataset_audit.md](../../../docs/research/printed_digits_dataset_audit.md)。
+状态：**首轮人工清洗已完成；未做 truth 预标与二审**（2026-12-31）。最终候选池 **35,598**，已标 **35,011**（正类 28,977 + `other` 5,937 + **数字残片 `digit_fragment` 97**）；`excluded_nondigit` 587；拍号排除 0（唯一误命中已纠正为标签 `1`）；所有候选均已有确定归类。2026-12-31 15:40 修正了 6 条逐像素重复冲突的 train 标签（`doukoukai` 3、`staff_gallery` 1、`tenkyuu` 2），labels sha256 更新为 `40052938…`，正类逐类计数变为 0=2,157 1=4,824 2=2,667 3=3,488 4=2,204 5=4,601 6=2,616 7=2,639 8=1,994 9=1,172 X=615。原 `uncertain` 已更名为 `digit_fragment`，不再设 uncertain 分区；当前 manifest sha256 `b486a16c…`，标签已重绑。最新以 `build/tmp/training/printed_digits/review/state/summary.md` 为准；历史记录中的 `uncertain` 为旧名。数据集盘点、清洗顺序与产品研究支持缺口见 [printed_digits_dataset_audit.md](../../../docs/research/printed_digits_dataset_audit.md)。
 
 - 研究计划：[printed_digits_plan.md](../../../docs/research/printed_digits_plan.md)
 - 论文 outline：[printed_digits_outline.md](../../../docs/research/printed_digits_outline.md)
@@ -19,12 +19,13 @@
 
 ## 发布包（2026-12-31，MNIST 式）
 
-- **位置**：`build/tmp/training/printed_digits/release/printed-digits/`；压缩包在 `release/dist/`（`printed-digits-original.zip` 95.4 MB、`printed-digits-clean.zip` 6.0 MB、`printed-digits.zip` 104.1 MB，均带 `.sha256`）。已发布在 [GitHub Release](https://github.com/aleksey-45/AIAOMR-research/releases/tag/dataset-2026-12-31)。
+- **位置**：`build/tmp/training/printed_digits/release/printed-digits/`；压缩包在 `release/dist/`（`printed-digits-original.zip` 95.4 MB、`printed-digits-clean.zip` 6.0 MB、`printed-digits-dedup.zip` 5.2 MB、`printed-digits.zip` 109.3 MB，均带 `.sha256`）。已发布在 [GitHub Release](https://github.com/aleksey-45/AIAOMR-research/releases/tag/dataset-2026-12-31)。
 - **`original/`**：全量首轮候选池 **35,598**；原生分辨率 mask + context、`manifest.jsonl`、`labels.jsonl`（35,011 条首轮标签）、`exclusions.jsonl`（587 条）、`timesig_exclusions.json`；无 split。
 - **`clean/`**：11 类正类 **28,384** 张，MNIST 式 IDX：`train` 17,983（21 个 P 单元）、`test` 3,786（3 个 P 留出单元）、`external` 6,615（9 个 V 单元）；24×16 灰度、标签 `0–10`（10 = X）、`class-order.txt`、`examples.csv`、`split.json`、`preview.png`。
+- **`dedup/`**：每张唯一归一化 16×24 图像一行，`train` 13,062、`test` 2,264、`external` 5,658（共 **20,984**）；若有同一图像跨 set，按 `train` → `test` → `external` 的优先级保留最早 set 中最小 `candidate_id`；`test` 只保留 train 中没有的 P 留出字形，任意归一化图像不跨 set。`examples.csv` 增加 `dedup_group_size` 与 `dedup_group_sets`；`clean` 的 P 留出与训练 P 精确重合为 1,374 行 / 835 张图，train 内部重复 4,921 行，dedup 一并消除。
 - **协议**：数据与标签按 MNIST 的方式采用 **CC BY-SA 3.0**（见包内 `LICENSE`）；代码 Apache-2.0。图像可公开（owner 2026-12-31 批准单字 mask 与 page context；不含产品 `dump/`、truth、V 帧或整页原件）。
 - **重建**：`.venv\Scripts\python.exe -X utf8 -m tools.training.printed_digits.export_release`（约 3 分钟；会重建 `release/printed-digits/` 与 `dist/`）。
-- **注意**：`clean` 的标签仍是首轮、未二审；`other`/`digit_fragment`/排除项不进 `clean`，只在 `original`；P 留出与训练 P 存在精确重复 mask，V 为 0，披露字段为 `mask_sha256`。
+- **注意**：`clean`/`dedup` 的标签仍是首轮、未二审；`other`/`digit_fragment`/排除项不进 `clean`/`dedup`，只在 `original`；`clean` 保留自然分布，P 留出与训练 P 存在 1,374 行 / 835 张精确重复图（V 为 0），披露字段为 `mask_sha256`；`dedup/` 用于未见字形评测与训练消融，不替代 `clean/`。
 
 ## 来源分组口径（owner 2026-12-30 拍板：`tab` 与 `non_tab` 二分）
 

@@ -1,10 +1,13 @@
 """Build the printed-digits release in the MNIST-style IDX layout.
 
-The release has two parts from the same first-pass snapshot:
+The release has three views from the same first-pass snapshot:
   * original/: full candidate pool with native binary masks, contexts, manifest,
     first-pass labels and exclusions;
   * clean/: 11-class positive glyphs (0-9 + X) in IDX files, split by unit into
-    train / test / external.
+    train / test / external;
+  * dedup/: one row per unique normalized 16x24 image. If an image appears in
+    several sets, the earliest set (train, test, external) keeps the lowest
+    candidate id; test therefore contains only test glyphs absent from train.
 """
 
 from __future__ import annotations
@@ -47,6 +50,7 @@ ASIDE_UNITS = (
     "P/piano/parade",
 )
 SPLIT_ORDER = ("train", "test", "external")
+SPLIT_PRIORITY = {split: index for index, split in enumerate(SPLIT_ORDER)}
 KERNEL = tuple(np.float32(value / 16.0) for value in (1, 4, 6, 4, 1))
 _WEIGHT_CACHE: dict[tuple[int, int], np.ndarray] = {}
 
@@ -89,6 +93,102 @@ def assign_splits(units: list[str]) -> tuple[dict[str, list[str]], list[str]]:
         "external": sorted(v_units),
     }
     return splits, sorted(ASIDE_UNITS)
+
+
+def pixel_hash(image: np.ndarray) -> str:
+    """Hash a normalized uint8 24x16 image; this is the deduplication key."""
+    return hashlib.sha256(np.ascontiguousarray(image).tobytes(order="C")).hexdigest()
+
+
+def assert_pixel_labels_consistent(items: list[tuple[str, str, str]]) -> None:
+    """Fail loud when two identical normalized images carry different labels."""
+    seen: dict[str, tuple[str, str]] = {}
+    for digest, label, candidate_id in items:
+        previous = seen.get(digest)
+        if previous is None:
+            seen[digest] = (label, candidate_id)
+        elif previous[0] != label:
+            raise ValueError(
+                "identical normalized image has conflicting labels: "
+                f"{previous[1]}={previous[0]!r}, {candidate_id}={label!r} "
+                f"(pixel sha256 {digest})"
+            )
+
+
+def deduplicate_pixel_rows(
+    rows: list[dict[str, Any]],
+    pixel_hashes: list[str],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Plan the dedup view from clean rows and their pixel hashes (IDX order).
+
+    One representative per exact normalized image. If an image occurs in more
+    than one set, the earliest set wins (train, then test, then external), and
+    the lowest candidate_id within that set is the representative.
+    """
+    if len(rows) != len(pixel_hashes):
+        raise ValueError("rows and pixel_hashes differ in length")
+    groups: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    for index, (row, digest) in enumerate(zip(rows, pixel_hashes, strict=True)):
+        groups.setdefault(digest, []).append((index, row))
+
+    kept: list[dict[str, Any]] = []
+    rows_in_clean = {split: 0 for split in SPLIT_ORDER}
+    kept_counts = {split: 0 for split in SPLIT_ORDER}
+    for digest, members in groups.items():
+        labels = {row["label"] for _, row in members}
+        if len(labels) != 1:
+            raise ValueError(
+                "identical normalized image has conflicting labels: "
+                + ", ".join(f"{row['candidate_id']}={row['label']!r}" for _, row in members)
+                + f" (pixel sha256 {digest})"
+            )
+        sets = sorted({row["set"] for _, row in members}, key=SPLIT_PRIORITY.__getitem__)
+        winner_set = sets[0]
+        candidates = [(row, index) for index, row in members if row["set"] == winner_set]
+        row, _candidate_index = min(candidates, key=lambda item: item[0]["candidate_id"])
+        copy = dict(row)
+        copy["_src_row"] = int(row["row"])
+        copy["dedup_group_size"] = len(members)
+        copy["dedup_group_sets"] = "+".join(sets)
+        kept.append(copy)
+        for split in sets:
+            rows_in_clean[split] += sum(1 for _, member in members if member["set"] == split)
+        kept_counts[winner_set] += 1
+
+    def pair_overlap(first: str, second: str) -> dict[str, int]:
+        hashes = [
+            digest
+            for digest, members in groups.items()
+            if {first, second} <= {row["set"] for _, row in members}
+        ]
+        return {
+            "groups": len(hashes),
+            f"{first}_rows": sum(
+                1
+                for digest in hashes
+                for _, row in groups[digest]
+                if row["set"] == first
+            ),
+            f"{second}_rows": sum(
+                1
+                for digest in hashes
+                for _, row in groups[digest]
+                if row["set"] == second
+            ),
+        }
+
+    stats = {
+        "total_groups": len(groups),
+        "rows_in_clean": rows_in_clean,
+        "kept": kept_counts,
+        "dropped": {split: rows_in_clean[split] - kept_counts[split] for split in SPLIT_ORDER},
+        "pairs": {
+            "train_test": pair_overlap("train", "test"),
+            "train_external": pair_overlap("train", "external"),
+            "test_external": pair_overlap("test", "external"),
+        },
+    }
+    return kept, stats
 
 
 def _area_weights(src: int, dst: int) -> np.ndarray:
@@ -259,6 +359,7 @@ def build_clean(
     rows_by_split: dict[str, list[dict[str, Any]]] = {}
     labels_by_split: dict[str, np.ndarray] = {}
     examples: list[dict[str, Any]] = []
+    pixel_items: list[tuple[str, str, str]] = []
     for split in SPLIT_ORDER:
         units = set(splits[split])
         chosen = [
@@ -280,6 +381,7 @@ def build_clean(
                 data_root / row["mask_path"], int(row["width"]), int(row["height"])
             )
             labels[index] = CLASS_INDEX[label]
+            pixel_items.append((pixel_hash(images[index]), label, cid))
             examples.append(
                 {
                     "set": split,
@@ -301,6 +403,7 @@ def build_clean(
         write_idx_labels(out_dir / f"{split}-labels-idx1-ubyte.gz", labels)
         rows_by_split[split] = chosen
         labels_by_split[split] = labels
+    assert_pixel_labels_consistent(pixel_items)
     for split in SPLIT_ORDER:
         images_back = read_idx_images(out_dir / f"{split}-images-idx3-ubyte.gz")
         labels_back = read_idx_labels(out_dir / f"{split}-labels-idx1-ubyte.gz")
@@ -471,10 +574,13 @@ def write_clean_readme(
         + ", ".join(f"`{u}`" for u in splits["external"]),
         "- Not in clean: " + ", ".join(f"`{u}`" for u in excluded_units),
         "",
-        "`train`, `test` and `external` are unit-disjoint. P holdout units can share exact",
-        "glyph masks with training P units; V has zero exact-mask overlap with P. Keep",
-        "`mask_sha256` in `examples.csv` and report both instance-level and mask-deduplicated",
-        "results. The excluded units above are derived/stress/low-content units:",
+        "`train`, `test` and `external` are unit-disjoint, but P holdout units can share exact",
+        "glyph masks with training P units; V has zero exact-mask overlap with P. In this",
+        "snapshot 1,374 of 3,786 test rows (835 unique images) have a pixel-identical copy in",
+        "train. Keep `mask_sha256` in `examples.csv` and report both instance-level and",
+        "deduplicated results; the `dedup/` directory of the combined release provides one",
+        "row per unique normalized image, with `test` restricted to images absent from train.",
+        "The excluded units above are derived/stress/low-content units:",
         "`gallery_without_tab` is derived from `staff_gallery`; `slur_tie_slide_stress` is a",
         "synthetic stress fixture; `P/piano/parade` has no positive glyphs.",
         "",
@@ -500,6 +606,9 @@ def write_clean_readme(
         "  `42dbf6cf2d4d73951d5d941120127ac8e4a2c8f9cb951d20fe7da3c31761ffa7`.",
         "- Labels are **first pass and have not been second-reviewed**; this is the",
         "  training-ready subset after filtering, not a final benchmark claim.",
+        "- Correction: six first-pass train labels were fixed on 2026-12-31 after",
+        "  pixel-identical images were found with conflicting labels; the labels sha256",
+        "  above reflects the corrected snapshot (still first pass, not second-reviewed).",
         "- `other` (5,937), `digit_fragment` (97) and `excluded_nondigit` (587) are not",
         "  in `clean/`; they remain in `original/`.",
         "- Each row maps to `candidate_id`, unit, source, source size and `mask_sha256` in",
@@ -523,6 +632,279 @@ def write_clean_readme(
         "    assert magic == 2049",
         "    return np.frombuffer(data, dtype=np.uint8, offset=8)",
         "```",
+        "",
+        "## License and citation",
+        "",
+        "The dataset is made available under the terms of the **Creative Commons",
+        "Attribution-ShareAlike 3.0 Unported license (CC BY-SA 3.0)**, the same terms",
+        "under which the MNIST dataset is distributed: <https://creativecommons.org/licenses/by-sa/3.0/>.",
+        "See `LICENSE` for the full legal code.",
+        "",
+        "If you use this dataset, cite: AIAOMR contributors (2026), *Printed Digits:",
+        "TAB fret numbers and printed measure numbers*, dataset, manifest sha256",
+        f"`{meta['manifest_sha256']}`. The IDX layout follows the MNIST database of",
+        "handwritten digits (LeCun, Cortes & Burges).",
+    ]
+    (out_dir / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def build_dedup(
+    clean_dir: Path,
+    out_dir: Path,
+    meta: dict[str, Any],
+    splits: dict[str, list[str]],
+    excluded_units: list[str],
+) -> dict[str, Any]:
+    """Build one-row-per-unique-glyph train/test/external IDX files from clean/."""
+    out_dir.mkdir(parents=True)
+    examples_by_split: dict[str, list[dict[str, Any]]] = {}
+    images_by_split: dict[str, np.ndarray] = {}
+    labels_by_split: dict[str, np.ndarray] = {}
+    with (clean_dir / "examples.csv").open(encoding="utf-8", newline="") as handle:
+        clean_examples = list(csv.DictReader(handle))
+    for split in SPLIT_ORDER:
+        examples = [row for row in clean_examples if row["set"] == split]
+        for row in examples:
+            row["row"] = int(row["row"])
+        images = read_idx_images(clean_dir / f"{split}-images-idx3-ubyte.gz")
+        labels = read_idx_labels(clean_dir / f"{split}-labels-idx1-ubyte.gz")
+        if len(examples) != images.shape[0] or len(examples) != labels.shape[0]:
+            raise ValueError(f"{split}: examples/IDX row counts differ")
+        for index, (row, label_index) in enumerate(zip(examples, labels, strict=True)):
+            if CLASS_INDEX[row["label"]] != int(label_index):
+                raise ValueError(f"{split}: row {index} label/index mismatch")
+        examples_by_split[split] = examples
+        images_by_split[split] = images
+        labels_by_split[split] = labels
+
+    rows: list[dict[str, Any]] = []
+    hashes: list[str] = []
+    for split in SPLIT_ORDER:
+        for index, row in enumerate(examples_by_split[split]):
+            rows.append(row)
+            hashes.append(pixel_hash(images_by_split[split][index]))
+    kept, stats = deduplicate_pixel_rows(rows, hashes)
+    kept_by_split = {
+        split: sorted(
+            (row for row in kept if row["set"] == split),
+            key=lambda row: (row["unit_key"], row["candidate_id"]),
+        )
+        for split in SPLIT_ORDER
+    }
+
+    fieldnames = [
+        "set",
+        "row",
+        "candidate_id",
+        "label",
+        "class_index",
+        "unit_key",
+        "source",
+        "source_group",
+        "page",
+        "width",
+        "height",
+        "mask_sha256",
+        "mask_path",
+        "dedup_group_size",
+        "dedup_group_sets",
+    ]
+    examples: list[dict[str, Any]] = []
+    output_hashes: dict[str, list[str]] = {}
+    totals: dict[str, int] = {}
+    class_counts: dict[str, dict[str, int]] = {}
+    for split in SPLIT_ORDER:
+        chosen = kept_by_split[split]
+        if not chosen:
+            raise ValueError(f"dedup split {split} has no rows")
+        images = np.stack([images_by_split[split][row["_src_row"]] for row in chosen])
+        labels = np.asarray([CLASS_INDEX[row["label"]] for row in chosen], dtype=np.uint8)
+        write_idx_images(out_dir / f"{split}-images-idx3-ubyte.gz", images)
+        write_idx_labels(out_dir / f"{split}-labels-idx1-ubyte.gz", labels)
+        images_back = read_idx_images(out_dir / f"{split}-images-idx3-ubyte.gz")
+        labels_back = read_idx_labels(out_dir / f"{split}-labels-idx1-ubyte.gz")
+        if not np.array_equal(images_back, images) or not np.array_equal(labels_back, labels):
+            raise ValueError(f"{split}: dedup IDX changed after round-trip")
+        if int(labels_back.max()) > 10:
+            raise ValueError(f"{split}: dedup labels exceed 10")
+        output_hashes[split] = [pixel_hash(image) for image in images]
+        totals[split] = len(chosen)
+        class_counts[split] = {
+            label: int((labels == CLASS_INDEX[label]).sum()) for label in CLASS_ORDER
+        }
+        for index, row in enumerate(chosen):
+            examples.append(
+                {
+                    "set": split,
+                    "row": index,
+                    "candidate_id": row["candidate_id"],
+                    "label": row["label"],
+                    "class_index": CLASS_INDEX[row["label"]],
+                    "unit_key": row["unit_key"],
+                    "source": row["source"],
+                    "source_group": row["source_group"],
+                    "page": row["page"],
+                    "width": row["width"],
+                    "height": row["height"],
+                    "mask_sha256": row["mask_sha256"],
+                    "mask_path": row["mask_path"],
+                    "dedup_group_size": row["dedup_group_size"],
+                    "dedup_group_sets": row["dedup_group_sets"],
+                }
+            )
+    selected = [digest for split in SPLIT_ORDER for digest in output_hashes[split]]
+    if len(selected) != len(set(selected)):
+        raise ValueError("dedup view still contains duplicate normalized images")
+    for index, first in enumerate(SPLIT_ORDER):
+        for second in SPLIT_ORDER[index + 1 :]:
+            shared = set(output_hashes[first]) & set(output_hashes[second])
+            if shared:
+                raise ValueError(f"dedup view shares {len(shared)} images across {first}/{second}")
+    if any(totals[split] != stats["kept"][split] for split in SPLIT_ORDER):
+        raise ValueError("dedup totals disagree with plan")
+    for split in SPLIT_ORDER:
+        units = sorted({row["unit_key"] for row in kept_by_split[split]})
+        if units != sorted(splits[split]):
+            raise ValueError(f"dedup {split} units differ from the unit split")
+    (out_dir / "class-order.txt").write_text("\n".join(CLASS_ORDER) + "\n", encoding="utf-8")
+    with (out_dir / "examples.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(examples)
+    split_doc = {
+        "view": "dedup",
+        "manifest_sha256": meta["manifest_sha256"],
+        "labels_sha256": meta["labels_sha256"],
+        "canvas": {"width": CANVAS_WIDTH, "height": CANVAS_HEIGHT, "dtype": "uint8"},
+        "class_order": CLASS_ORDER,
+        "dedup": {
+            "key": "sha256 of normalized 16x24 grayscale image bytes",
+            "rule": (
+                "one row per unique normalized image; if an image appears in several sets, "
+                "keep the lowest candidate_id in the earliest set (train, test, external)"
+            ),
+            "stats": stats,
+        },
+        "sets": {
+            split: {
+                "units": splits[split],
+                "images": totals[split],
+                "class_counts": class_counts[split],
+            }
+            for split in SPLIT_ORDER
+        },
+        "excluded_units": excluded_units,
+    }
+    (out_dir / "split.json").write_text(
+        json.dumps(split_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    write_preview(out_dir / "preview.png", out_dir, read_idx_labels(out_dir / "train-labels-idx1-ubyte.gz"))
+    copy_license(out_dir)
+    write_dedup_readme(out_dir, splits, excluded_units, meta, totals, class_counts, stats)
+    return {"totals": totals, "class_counts": class_counts, "stats": stats}
+
+
+def write_dedup_readme(
+    out_dir: Path,
+    splits: dict[str, list[str]],
+    excluded_units: list[str],
+    meta: dict[str, Any],
+    totals: dict[str, int],
+    class_counts: dict[str, dict[str, int]],
+    stats: dict[str, Any],
+) -> None:
+    total = sum(totals.values())
+    pairs = stats["pairs"]
+    lines = [
+        "# Printed Digits — deduplicated view",
+        "",
+        "This directory is a strict one-row-per-unique-image view derived from the",
+        "`clean/` directory of the same Printed Digits snapshot. The deduplication key is",
+        "the SHA-256 of the normalized 16×24 grayscale image bytes, so there is at most one",
+        "row for every normalized glyph and no normalized image appears in more than one set.",
+        "",
+        "It is a secondary view for unseen-glyph evaluation and training ablations. The",
+        "natural-distribution view remains `clean/`; report both rather than replacing",
+        "`clean/` with this directory.",
+        "",
+        f"- Manifest sha256: `{meta['manifest_sha256']}`",
+        f"- Labels sha256: `{meta['labels_sha256']}`",
+        f"- Total images: **{total:,}** (train {totals['train']:,}, test {totals['test']:,}, external {totals['external']:,})",
+        "- Canvas: **24 × 16** grayscale (height 24, width 16), values 0–255, ink bright",
+        "- Labels: `0`–`9` and `10` = `X`; class order is in `class-order.txt`",
+        "",
+        "## Deduplication rule",
+        "",
+        "1. Group `clean/` rows by normalized-pixel SHA-256.",
+        "2. If a group has rows in more than one set, keep the lowest `candidate_id` in the",
+        "   earliest set (`train`, then `test`, then `external`); all other copies are dropped.",
+        "3. Every remaining image appears exactly once across all three sets.",
+        "",
+        "Consequences: `train` keeps one copy of each unique training glyph; `test` contains",
+        "only P-holdout glyphs whose normalized image has no copy in `train`; `external`",
+        "contains the unique V glyphs (it already had no exact overlap with P).",
+        "",
+        "| set | rows in clean/ | kept | dropped |",
+        "|---|---:|---:|---:|",
+    ]
+    for split in SPLIT_ORDER:
+        lines.append(
+            f"| `{split}` | {stats['rows_in_clean'][split]:,} | {totals[split]:,} | {stats['dropped'][split]:,} |"
+        )
+    lines += [
+        f"| **total** | **{sum(stats['rows_in_clean'].values()):,}** | **{total:,}** | **{sum(stats['dropped'].values()):,}** |",
+        "",
+        f"- `test` rows whose image also occurs in `train`: **{pairs['train_test']['test_rows']:,}** "
+        f"({pairs['train_test']['groups']:,} unique images); all are removed from `test`.",
+        f"- `train` rows in those same groups: {pairs['train_test']['train_rows']:,} (collapsed to "
+        f"{pairs['train_test']['groups']:,} representatives).",
+        f"- `external` rows whose image also occurs in `train`: **{pairs['train_external']['external_rows']:,}**.",
+        "",
+        "## Files",
+        "",
+        "| file | rows | shape | bytes (gz) |",
+        "|---|---:|---|---:|",
+    ]
+    for split in SPLIT_ORDER:
+        rows = totals[split]
+        image_size = (out_dir / f"{split}-images-idx3-ubyte.gz").stat().st_size
+        label_size = (out_dir / f"{split}-labels-idx1-ubyte.gz").stat().st_size
+        lines.append(
+            f"| `{split}-images-idx3-ubyte.gz` | {rows:,} | ({rows:,}, 24, 16) | {image_size:,} |"
+        )
+        lines.append(
+            f"| `{split}-labels-idx1-ubyte.gz` | {rows:,} | ({rows:,},) | {label_size:,} |"
+        )
+    lines += [
+        f"| `examples.csv` | {total:,} | row-to-candidate mapping with dedup group fields | — |",
+        "| `split.json` | — | split units, counts and dedup statistics | — |",
+        "| `class-order.txt` | 11 | label names | — |",
+        "| `preview.png` | 132 | first 12 training images per class | — |",
+        "",
+        "`examples.csv` has the same columns as `clean/examples.csv` plus",
+        "`dedup_group_size` (rows across clean/ sharing this normalized image) and",
+        "`dedup_group_sets` (which sets the group occurred in, e.g. `train+test`).",
+        "",
+        "## Class counts",
+        "",
+        *class_table(class_counts, totals),
+        "",
+        "## Splits (by unit, never by random glyph)",
+        "",
+        f"- `train` ({len(splits['train'])} units): " + ", ".join(f"`{u}`" for u in splits["train"]),
+        f"- `test` ({len(splits['test'])} units): " + ", ".join(f"`{u}`" for u in splits["test"]),
+        f"- `external` ({len(splits['external'])} units): "
+        + ", ".join(f"`{u}`" for u in splits["external"]),
+        "- Not in clean: " + ", ".join(f"`{u}`" for u in excluded_units),
+        "",
+        "## Preprocessing, loading and provenance",
+        "",
+        "Images use the same 16×24 preprocessing, IDX layout and `class-order.txt` as",
+        "`../clean/`; see `../clean/README.md` for the loading example and the exact",
+        "preprocessing steps. The labels are the same first-pass labels (`labels_sha256`",
+        "above); they have not been second-reviewed. Six first-pass labels were corrected",
+        "after exact-pixel conflicts were detected on 2026-12-31; the labels hash reflects",
+        "the corrected snapshot.",
         "",
         "## License and citation",
         "",
@@ -589,7 +971,9 @@ def build_original(
         "  width/height, mask and context paths, hashes and provenance.",
         "- `labels.jsonl` — one row per labeled candidate: `candidate_id`, label, review",
         "  stage/status and provenance. Labels are first-pass and are **not** second-reviewed.",
-        "  `other` and `digit_fragment` are non-target labels.",
+        "  `other` and `digit_fragment` are non-target labels. Six first-pass train labels",
+        "  were corrected on 2026-12-31 after pixel-identical images were found with",
+        "  conflicting labels; this is the corrected snapshot.",
         f"- `exclusions.jsonl` — the {meta['exclusion_rows']} candidates with no training label "
         f"({status_counts.get('excluded_nondigit', 0):,} `excluded_nondigit`, "
         f"{status_counts.get('excluded_timesig', 0):,} `excluded_timesig`).",
@@ -621,6 +1005,8 @@ def build_original(
         "",
         "`clean/` keeps only the 11 positive classes (`0`–`9`, `X`), normalizes masks to the",
         "product 16×24 canvas, and applies the fixed unit-level train/test/external split.",
+        "`dedup/` is derived from `clean/`: one row per unique normalized 16×24 image, with",
+        "shared images kept in the earliest set so `test` differs from `train`.",
         "`original/` keeps the untouched candidate pool, including `other`, `digit_fragment`",
         f"and all {meta['exclusion_rows']} exclusions; it has no split.",
         "",
@@ -644,25 +1030,38 @@ def write_top_readme(
     totals: dict[str, int],
     splits: dict[str, list[str]],
     excluded_units: list[str],
+    dedup: dict[str, Any],
 ) -> None:
     total = sum(totals.values())
+    dedup_totals = dedup["totals"]
+    dedup_total = sum(dedup_totals.values())
+    dedup_stats = dedup["stats"]
+    pairs = dedup_stats["pairs"]
     lines = [
         "# Printed Digits",
         "",
         "A dataset of printed digits from guitar tablature and sheet-music images: TAB",
         "fret numbers (`0`–`9`), muted/ghost marks (`X`), printed measure numbers and",
-        "related printed counts. This release contains two views of the same first-pass",
+        "related printed counts. This release contains three views of the same first-pass",
         "cleaning snapshot (2026-12-31 +08:00).",
         "",
         f"- `original/` — full first-pass candidate pool (**{meta['manifest_rows']:,}** candidates):",
         "  native-resolution masks and contexts, manifest, first-pass labels and exclusions.",
-        f"- `clean/` — 11-class training set (**{total:,}** positive glyphs) in MNIST-style",
-        "  IDX files, split by unit into train / test / external.",
+        f"- `clean/` — 11-class natural-distribution set (**{total:,}** positive glyphs) in",
+        "  MNIST-style IDX files, split by unit into train / test / external.",
+        f"- `dedup/` — one row per unique normalized 16×24 image (**{dedup_total:,}** rows;",
+        f"  train {dedup_totals['train']:,}, test {dedup_totals['test']:,}, external {dedup_totals['external']:,}):",
+        "  a strict unseen-glyph view for evaluation and deduplicated-training ablations.",
         "",
         "This release has no version number, matching MNIST. It is identified by the",
         f"manifest sha256 `{meta['manifest_sha256']}` and the labels sha256",
         f"`{meta['labels_sha256']}`. The release date is 2026-12-31; the source product",
         "commit is `7f1b57a592abcb22983cfaffaed624f23d0386c4`.",
+        "",
+        "Correction: six first-pass train labels were fixed on 2026-12-31 after",
+        "pixel-identical images were found with conflicting labels. The labels sha256 and",
+        "train class counts reflect that correction; labels remain first pass and have",
+        "not been second-reviewed.",
         "",
         "## Layout",
         "",
@@ -672,24 +1071,41 @@ def write_top_readme(
         "├── LICENSE",
         "├── SHA256SUMS",
         "├── original/      # first-pass pool, raw masks/contexts, labels, exclusions",
-        "└── clean/         # 0-9 + X, IDX train/test/external, examples.csv, split.json",
+        "├── clean/         # 0-9 + X, IDX train/test/external, examples.csv, split.json",
+        "└── dedup/         # one row per unique normalized image, IDX + split.json + README",
         "```",
         "",
-        "Start with `original/README.md` for provenance and label definitions, and",
-        "`clean/README.md` for the exact split and loading instructions.",
+        "Start with `original/README.md` for provenance and label definitions,",
+        "`clean/README.md` for the natural split and loading instructions, and",
+        "`dedup/README.md` for the deduplication rule and counts.",
         "",
-        "## Clean set at a glance",
+        "## Views at a glance",
         "",
-        "| set | images | units |",
-        "|---|---:|---|",
-        f"| `train` | {totals['train']:,} | {len(splits['train'])} P units |",
-        f"| `test` | {totals['test']:,} | {len(splits['test'])} P holdout units |",
-        f"| `external` | {totals['external']:,} | {len(splits['external'])} V video-screenshot units |",
-        f"| **total** | **{total:,}** | 11 classes (`0`–`9`, `X`) |",
+        "| set | clean images | clean units | dedup images | dedup dropped |",
+        "|---|---:|---|---:|---:|",
+        f"| `train` | {totals['train']:,} | {len(splits['train'])} P units | {dedup_totals['train']:,} | {dedup_stats['dropped']['train']:,} |",
+        f"| `test` | {totals['test']:,} | {len(splits['test'])} P holdout units | {dedup_totals['test']:,} | {dedup_stats['dropped']['test']:,} |",
+        f"| `external` | {totals['external']:,} | {len(splits['external'])} V video-screenshot units | {dedup_totals['external']:,} | {dedup_stats['dropped']['external']:,} |",
+        f"| **total** | **{total:,}** | 11 classes | **{dedup_total:,}** | **{sum(dedup_stats['dropped'].values()):,}** |",
         "",
-        "Class order: `0 1 2 3 4 5 6 7 8 9 X` (X = index 10). The clean set excludes",
-        "`other`, `digit_fragment`, `excluded_nondigit` and three",
+        "Class order: `0 1 2 3 4 5 6 7 8 9 X` (X = index 10). The clean and dedup sets",
+        "exclude `other`, `digit_fragment`, `excluded_nondigit` and three",
         "derived/stress units; all remain visible in `original/`.",
+        "",
+        "## Natural vs deduplicated",
+        "",
+        "In `clean/`, 1,374 of 3,786 test rows (36.3%; 835 unique images) are pixel-identical",
+        "to a training image, because the same glyph recurs across unit boundaries; external",
+        f"has {pairs['train_external']['external_rows']:,} such rows. The `dedup/` view keeps one row per unique",
+        "normalized image: if an image appears in several sets, the earliest set (train,",
+        "then test, then external) keeps the lowest candidate id. Its test set therefore",
+        "contains only P-holdout images absent from train, and no normalized image appears",
+        "in more than one set. Use `clean/` for natural-distribution reporting and `dedup/`",
+        "for unseen-glyph evaluation and the deduplicated-training ablation; do not replace",
+        "one with the other.",
+        "",
+        "The release attaches `printed-digits-original.zip`, `printed-digits-clean.zip`,",
+        "`printed-digits-dedup.zip` and the combined `printed-digits.zip`.",
         "",
         "## License and terms of use",
         "",
@@ -764,10 +1180,12 @@ def main(argv: list[str] | None = None) -> int:
         data_root, out / "clean", manifest_rows, labels_by_id, splits, excluded_units, meta
     )
     print("clean:", stats["totals"])
+    dedup_stats = build_dedup(out / "clean", out / "dedup", meta, splits, excluded_units)
+    print("dedup:", dedup_stats["totals"])
     if not args.skip_original:
         build_original(data_root, out / "original", manifest_rows, labels_by_id, exclusions, meta)
         print("original: copied", len(units), "units")
-    write_top_readme(out, meta, stats["totals"], splits, excluded_units)
+    write_top_readme(out, meta, stats["totals"], splits, excluded_units, dedup_stats)
     build_sha256sums(out)
     dist = out.parent / "dist"
     if dist.exists():
@@ -783,6 +1201,9 @@ def main(argv: list[str] | None = None) -> int:
     clean_zip = dist / "printed-digits-clean.zip"
     zip_tree(out / "clean", clean_zip, arc_root="clean")
     print("zip:", clean_zip.name, f"{clean_zip.stat().st_size / 1e6:.1f} MB")
+    dedup_zip = dist / "printed-digits-dedup.zip"
+    zip_tree(out / "dedup", dedup_zip, arc_root="dedup")
+    print("zip:", dedup_zip.name, f"{dedup_zip.stat().st_size / 1e6:.1f} MB")
     return 0
 
 
