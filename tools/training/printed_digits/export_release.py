@@ -323,10 +323,9 @@ def load_snapshot(data_root: Path):
         cid = record["candidate_id"]
         if cid in labels_by_id:
             raise ValueError(f"duplicate label for {cid}")
-        if record["manifest_sha256"] != manifest_sha:
-            raise ValueError(
-                f"label {cid} bound to {record['manifest_sha256']}, manifest is {manifest_sha}"
-            )
+        bound_sha = record.get("manifest_sha256")
+        if bound_sha and bound_sha != manifest_sha:
+            raise ValueError(f"label {cid} bound to {bound_sha}, manifest is {manifest_sha}")
         labels_by_id[cid] = record
     exclusion_ids = set()
     for record in exclusions:
@@ -347,9 +346,11 @@ def load_snapshot(data_root: Path):
     if uncovered:
         raise ValueError(f"{len(uncovered)} candidates have neither label nor exclusion")
     first_label = labels[0] if labels else {}
+    labels_sha = sha256_file(labels_path)
     meta = {
+        "data_version": labels_sha[:12],
         "manifest_sha256": manifest_sha,
-        "labels_sha256": sha256_file(labels_path),
+        "labels_sha256": labels_sha,
         "exclusions_sha256": sha256_file(exclusions_path),
         "manifest_rows": len(manifest_rows),
         "label_rows": len(labels),
@@ -484,6 +485,7 @@ def build_clean(
     }
     totals = {split: len(rows_by_split[split]) for split in SPLIT_ORDER}
     split_doc = {
+        "data_version": meta.get("data_version", meta["labels_sha256"][:12]),
         "manifest_sha256": meta["manifest_sha256"],
         "labels_sha256": meta["labels_sha256"],
         "canvas": {"width": CANVAS_WIDTH, "height": CANVAS_HEIGHT, "dtype": "uint8"},
@@ -822,6 +824,7 @@ def build_dedup(
         writer.writerows(examples)
     split_doc = {
         "view": "dedup",
+        "data_version": meta.get("data_version", meta["labels_sha256"][:12]),
         "manifest_sha256": meta["manifest_sha256"],
         "labels_sha256": meta["labels_sha256"],
         "canvas": {"width": CANVAS_WIDTH, "height": CANVAS_HEIGHT, "dtype": "uint8"},

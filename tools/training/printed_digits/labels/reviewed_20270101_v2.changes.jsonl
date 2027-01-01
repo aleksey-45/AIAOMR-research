@@ -1,0 +1,2 @@
+{"candidate_id": "P/clarinet/schubert_symphony_no3:pm_p1_x541_y2392_w20_h28", "new_label": "excluded_nondigit", "old_label": "other", "split": "train", "unit_key": "P/clarinet/schubert_symphony_no3"}
+{"candidate_id": "V/bass/stay_with_me:c31:g1", "new_label": "0", "old_label": "3", "split": "external", "unit_key": "V/bass/stay_with_me"}

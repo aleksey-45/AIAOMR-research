@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import numpy as np
 import pytest
 
@@ -94,3 +96,75 @@ def test_normalize_gray_rejects_size_mismatch(tmp_path) -> None:
     Image.new("L", (10, 10), 255).save(path)
     with pytest.raises(ValueError, match="!= manifest"):
         export_release.normalize_gray(path, 16, 24)
+
+
+def _write_snapshot_root(root, label_rows: list[dict]) -> None:
+    manifest = [
+        {"candidate_id": "u:1", "unit_key": "P/bass/u"},
+        {"candidate_id": "u:2", "unit_key": "P/bass/u"},
+    ]
+    state = root / "review/state"
+    state.mkdir(parents=True, exist_ok=True)
+    (root / "manifest.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in manifest), encoding="utf-8"
+    )
+    (state / "labels.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in label_rows), encoding="utf-8"
+    )
+    (state / "exclusions.jsonl").write_text("", encoding="utf-8")
+
+
+def test_load_snapshot_accepts_labels_without_manifest_binding(tmp_path) -> None:
+    root = tmp_path / "snap"
+    _write_snapshot_root(
+        root,
+        [
+            {"candidate_id": "u:1", "label": "0"},
+            {"candidate_id": "u:2", "label": "X", "manifest_sha256": None},
+        ],
+    )
+    _, labels_by_id, exclusions, meta = export_release.load_snapshot(root)
+    assert set(labels_by_id) == {"u:1", "u:2"}
+    assert exclusions == []
+    assert len(meta["data_version"]) == 12
+    assert meta["data_version"] == meta["labels_sha256"][:12]
+
+    # legacy snapshot rows with a matching manifest_sha256 still validate
+    manifest_sha = export_release.sha256_file(root / "manifest.jsonl")
+    _write_snapshot_root(
+        root,
+        [
+            {"candidate_id": "u:1", "label": "0", "manifest_sha256": manifest_sha},
+            {"candidate_id": "u:2", "label": "X", "manifest_sha256": manifest_sha},
+        ],
+    )
+    _, labels_by_id, _, _ = export_release.load_snapshot(root)
+    assert set(labels_by_id) == {"u:1", "u:2"}
+
+    # mismatching legacy binding still fails loud
+    _write_snapshot_root(
+        root,
+        [
+            {"candidate_id": "u:1", "label": "0", "manifest_sha256": "stale"},
+            {"candidate_id": "u:2", "label": "X", "manifest_sha256": manifest_sha},
+        ],
+    )
+    with pytest.raises(ValueError, match="bound to stale"):
+        export_release.load_snapshot(root)
+
+    # missing candidate coverage still fails loud
+    _write_snapshot_root(root, [{"candidate_id": "u:1", "label": "0"}])
+    with pytest.raises(ValueError, match="neither label nor exclusion"):
+        export_release.load_snapshot(root)
+
+    # labeled and excluded overlap still fails loud
+    _write_snapshot_root(
+        root,
+        [{"candidate_id": "u:1", "label": "0"}, {"candidate_id": "u:2", "label": "X"}],
+    )
+    (root / "review/state/exclusions.jsonl").write_text(
+        json.dumps({"candidate_id": "u:1", "status": "excluded_nondigit"}) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="both labeled and excluded"):
+        export_release.load_snapshot(root)

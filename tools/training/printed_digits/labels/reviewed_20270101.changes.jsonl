@@ -1,0 +1,17 @@
+{"candidate_id": "P/bass/doukoukai:c100:g0", "new_label": "7", "old_label": "5", "split": "train", "unit_key": "P/bass/doukoukai"}
+{"candidate_id": "P/bass/doukoukai:c100:g2", "new_label": "8", "old_label": "7", "split": "train", "unit_key": "P/bass/doukoukai"}
+{"candidate_id": "P/bass/doukoukai:c100:g3", "new_label": "8", "old_label": "7", "split": "train", "unit_key": "P/bass/doukoukai"}
+{"candidate_id": "P/bass/doukoukai:c88:g6", "new_label": "6", "old_label": "4", "split": "train", "unit_key": "P/bass/doukoukai"}
+{"candidate_id": "P/bass/doukoukai:pm_p3_x200_y2321_w21_h33", "new_label": "2", "old_label": "3", "split": "train", "unit_key": "P/bass/doukoukai"}
+{"candidate_id": "P/bass/fire_bird:c57:g0", "new_label": "3", "old_label": "1", "split": "train", "unit_key": "P/bass/fire_bird"}
+{"candidate_id": "P/bass/staff_gallery:c46:g3", "new_label": "8", "old_label": "0", "split": "train", "unit_key": "P/bass/staff_gallery"}
+{"candidate_id": "P/bass/staff_gallery:c46:g5", "new_label": "7", "old_label": "8", "split": "train", "unit_key": "P/bass/staff_gallery"}
+{"candidate_id": "P/bass/tenkyuu:c124:g0", "new_label": "3", "old_label": "0", "split": "train", "unit_key": "P/bass/tenkyuu"}
+{"candidate_id": "P/clarinet/schubert_symphony_no3:pm_p1_x541_y2392_w20_h28", "new_label": "other", "old_label": "0", "split": "train", "unit_key": "P/clarinet/schubert_symphony_no3"}
+{"candidate_id": "V/bass/stay_with_me:c31:g4", "new_label": "1", "old_label": "2", "split": "external", "unit_key": "V/bass/stay_with_me"}
+{"candidate_id": "V/bass/stay_with_me:c86:g3", "new_label": "1", "old_label": "3", "split": "external", "unit_key": "V/bass/stay_with_me"}
+{"candidate_id": "V/bass/stay_with_me:c89:g2", "new_label": "X", "old_label": "3", "split": "external", "unit_key": "V/bass/stay_with_me"}
+{"candidate_id": "V/bass/tenshi_ni_fureta_yo:c91:g1", "new_label": "8", "old_label": "3", "split": "external", "unit_key": "V/bass/tenshi_ni_fureta_yo"}
+{"candidate_id": "V/bass/tenshi_ni_fureta_yo:c91:g3", "new_label": "8", "old_label": "3", "split": "external", "unit_key": "V/bass/tenshi_ni_fureta_yo"}
+{"candidate_id": "V/bass/tenshi_ni_fureta_yo:c94:g5", "new_label": "9", "old_label": "3", "split": "external", "unit_key": "V/bass/tenshi_ni_fureta_yo"}
+{"candidate_id": "V/bass/tenshi_ni_fureta_yo:pm_p11_x712_y26_w9_h10", "new_label": "digit_fragment", "old_label": "other", "split": "external", "unit_key": "V/bass/tenshi_ni_fureta_yo"}
