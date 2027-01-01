@@ -1,6 +1,6 @@
 # 印刷数字数据集：发布、清洗与桶设计
 
-日期：2026-12-31  状态：首轮发布包已发布（GitHub Release `dataset-2026-12-31`；含 6 条标签修正、dedup 视图与 16:25 的逐字灰度重提取）；训练标签仍待 truth 审计与二审。当前快照：候选 35,598、首轮标签 35,011（正类 28,977 + `other` 5,937 + `digit_fragment` 97）、`excluded_nondigit` 587、拍号排除 0；manifest sha256 `ad8e05e0…`、labels sha256 `1f265f09…`；产品 `caf03306`（schema 3，逐字灰度）。
+日期：2026-12-31（最近修订：2026-12-31 晚）  状态：首轮发布包已发布（GitHub Release `dataset-2026-12-31`；含 6 条标签修正、dedup 视图与 16:25 的逐字灰度重提取）；Track A 训练标签采用 owner 规则修订快照（单人标注口径，见 [标签说明](../../tools/training/printed_digits/labels/README.md)），不再以全量独立二审阻塞 Track A pilot。首轮包快照：候选 35,598、首轮标签 35,011（正类 28,977 + `other` 5,937 + `digit_fragment` 97）、`excluded_nondigit` 587、拍号排除 0；manifest sha256 `ad8e05e0…`、labels sha256 `1f265f09…`；产品 `caf03306`（schema 3，逐字灰度）。**2026-12-31 晚修订快照**：`labels/reviewed_20261231.jsonl`（35,002 标签，正类 28,977 含 `X` 615，`other` 5,928，`digit_fragment` 97）与 `excluded_nondigit_20261231.jsonl`（596 条，`letter_o_in_text` 20 条）；已发布 Release `dataset-2026-12-31` 与本包 `SHA256SUMS` 不原地修改；训练与实验按 [研究计划](printed_digits_plan.md) §0.1 的 Track A / Track B 双轨执行。
 
 ## 0. 命名与标识
 
@@ -57,14 +57,16 @@
 
 ## 4. 清洗到训练快照的顺序
 
-1. **冻结规则**：写 `PREREG.md`（11 类、X 正类、macro-F1 + per-class、拒认/risk–coverage、label 协议、阈值与预算）；`4x` 的 x、tie、O/0 等规则先写死。
-2. **冻结 split**：发布包 `clean/split.json` 已固定 21 个训练 P 单元、3 个 P 留出、9 个 V 外部、3 个单列单元；训练前把同一划分写进 `PREREG.md`，测试不参与调参。
-3. **truth 审计**：只修研究侧对齐与原始 truth 的 X（`dead`/`Muted`）；先看 6 个不一致单元；truth 只作二审提示。
-4. **二审**：P 留出 + V 的正类与负样本评测集做 100% 二审；训练 P 全审 X、9/8、回捞项与问题单元，另做分层抽审（≥10%），错误率高则扩到全量；owner/指定人签核。
-5. **负样本整理**：原始 `other` 留下；去重 951 个精确副本、分型（实心条/细竖线/字母/O 形/谱线/符头/符干/小节线/其他）、移出 O 形与仅上下文可拒项；评测负样本只从 P 留出 + V 取，分层冻结约 1,000–1,500 条（当前 365+843=1,208 条可用）；训练负样本只在训练单元内挖掘，test 不参与。
-6. **重复口径**：发布保留原始重复并附 `mask_sha256`/重复组；主表同时给实例级与 mask 去重级指标；报告与训练 P 的精确重合率；V 为主外部测试；可加“移除与 P 留出相同 mask 的训练项”的严格消融，但不作唯一主指标。
-7. **建表与门禁**：生成 `train_positive`、`test_positive`、`neg_eval`、`neg_train`（如启用拒认）、`other_raw`、`digit_fragment`、`excluded_*`；核对计数；无 unit/派生对跨 split；标签绑定 manifest；测试二审签核；冻结后才能开始训练。
-8. **发布训练快照**：数据卡写日期、源 commit/exe、manifest/标签/split 哈希、逐桶与逐来源/单元计数、二审与 truth 审计范围、已知限制；冻结测试；不覆盖首轮清洗快照。
+> 2026-12-31 晚 owner 修订说明：执行者为单人 owner（无第二标注者），训练标签采用人工快照 + owner 规则修订，不强制以“全量独立双人二审”阻塞 Track A 训练；标签口径在 PREREG 与论文 limitations 如实披露为单人标注。原“全量双人二审”改为 Track B 正式论文快照前的可选加强核验项（若做须由人逐张确认、记录 diff 并另起新日期快照，不覆盖历史发布包）。
+
+1. **冻结规则与标签修订快照**：写标签协议与对应 PREREG（11 类、X 正类、拍号排除）；`4x` 的 `x` 按视觉叉形字形归 `X`、完整字母 `o`/`O` 入 `excluded_nondigit` 规则已由 owner 2026-12-31 写死并落盘为 `labels/reviewed_20261231.jsonl`（35,002 条）与 `excluded_nondigit_20261231.jsonl`（596 条，哈希见 `labels/reviewed_20261231.report.json`）；tie 等其余规则在对应 PREREG 内写死。
+2. **冻结 split**：沿用发布包 `clean/split.json` 固定的 21 个训练 P 单元、3 个 P 留出、9 个 V 外部、3 个单列单元；训练前把同一划分与 `manifest_sha256`/标签 sha256 写进 `PREREG-deploy.md` / `PREREG.md`，测试不参与调参、选参或校准。
+3. **分级 truth 审计与 X 计分补齐**：Track A 训练启动不等待全量 truth 网格对齐（训练标签来自人工快照）；但 Track A 合入产品前必须完成离线只读 X 真值读取（原始 `truth/<id>.json` 的 `dead` 与 GPIF `Muted`）与同一对齐器端到端 X precision/recall 评分（补齐 `tab_note_f1` 对 X 的盲区）；6 个 `expected` 格数不一致单元的网格审计用于核对与 Track B 分析，只修研究侧对齐、绝不改产品 `expected` 迎合输出。
+4. **标签质量核验（单人分级）**：Track A 采用现有修订标签快照 + 跑后只读错例分析（统计模型与标签不一致样本中确认的标签噪声比例作为限制披露；不得根据测试集模型预测反改测试主标签）；Track B 若做额外重点复核（如 `X`、`9/8`、回捞项与评测分歧集），必须由人逐张确认、记录规则版本与首轮→修订 diff 后另存新日期快照，报告如实写明仍为单人标注。
+5. **负样本整理（Track B 拒认研究前必做）**：`other` 修订原始池（5,928 条）保留；去精确副本、分型（实心条/细竖线/字母/谱线/符头/符干/小节线等）并移出仅上下文可拒与残片项；评测负样本 `neg_eval` 只从 P 留出 + V 取并独立冻结，训练负样本 `neg_train` 只在训练单元内挖掘或抽取，`test` 与 `neg_eval` 绝不参与训练、mining 或阈值选择。
+6. **重复口径**：发布保留原始重复并附 `mask_sha256`/`gray_sha256`；主表同时报实例级与 `dedup` 去重视图口径；报告与训练 P 的精确重合率；V 为主要外部测试；可加“移除与 P 留出相同哈希训练项”的严格消融，但不作唯一主指标。
+7. **分级建表与门禁**：Track A 直接用 `clean` 正类训练/固定划分与 `examples.csv` 的 `unit_key` 做内层 CV（无需为 `other` 重建 `clean`），配合 `PREREG-deploy.md` 过 harness 门禁（unit 不相交、Pipeline 折内预处理、负控制、特征白名单）后开跑；Track B 建表生成 `train_positive`、`test_positive`、`neg_eval`、`neg_train`、`other_raw`、`digit_fragment`、`excluded_*`，核对计数、无 unit 跨 split、绑定标签/manifest/split 哈希并在 `PREREG.md` 冻结后正式运行。
+8. **发布/记录训练快照**：数据卡或实验元数据写日期、源 commit/exe、manifest/标签/split/特征哈希、逐桶与逐来源/单元计数、标注与 truth 审计范围及已知限制；若 Track B 达到对外发布训练快照标准，**另起按日期命名的新 Release，不覆盖首轮清洗快照 `dataset-2026-12-31`**。
 
 ## 5. 首轮清洗快照发布清单
 

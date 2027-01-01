@@ -64,7 +64,7 @@
 - 输入：来自各层候选路径的数字/非数字 glyph（归一化画布、可选 HOG/模板分数）；统一分类输出 **`0–9 + X` 共 11 类**（`class_order` 索引 10 = `X`，另可配校准后的 abstain/拒认机制；拍号排除，`X` 绝不进 `other`）。
 - 来源：TAB 品数与 X，加上非 TAB 宽版候选（实际印刷小节号 `printed_measure`、多小节计数 `multi_rest_count`、tempo 数字 `tempo`、反复/房号文字带 `repeat_ending`、三连音宽邻域 `tuplet`）；分析时 `source_group` 只分 **`tab` / `non_tab`** 两组（细 `source` 仅元数据，不作输入特征）；**拍号排除**；`0–9 + X` 11 类统一训练，X 为正类。
 - 评价两层：字形/候选级（主）；端到端 note/小节/计数（验证转化）。
-- 标签：positive（truth 匹配）；negative/`other`（truth 覆盖内不匹配、形状可分、进入分类器）；`digit_fragment`（数字残片：残缺数字字形，不进正类/主指标/负样本；2026-12-30 晚由 uncertain 更名）；hard negatives 按类型预定义。
+- 标签：11 类正类（`0–9` 与 `X` 第 11 类，按视觉字形归属，`4x` 的 `x` 归 `X`）；`other` 原始非目标研究池（不作第 12 类，不整池当负样本，去重分型后用于拒认/hard-negative 研究）；`digit_fragment`（数字残片：不进正类/主指标/负样本；2026-12-30 晚由 `uncertain` 更名）；拍号排除；形似数字字母 `o` 入排除。主标签来自冻结人工快照 `labels/reviewed_20261231.jsonl`（单人标注 + owner 规则修订口径，**如实披露、不声称独立双人二审**；见 [标签说明](../../tools/training/printed_digits/labels/README.md)）；truth 对齐作独立核对与端到端计分。hard negatives 按类型预定义、只从训练折挖掘。
 
 ### 3.2 Data
 
@@ -114,11 +114,11 @@
 | — | 可选 Naive Bayes/LDA/BoF+SVM | 附录/消融 |
 | — | CNN：LeNet-5、轻量 CNN、VGG16/ResNet-18（单列） | 现代强模型组 |
 
-- 同一候选/特征/划分/调参预算/3 seeds；每个模型调参；RF/MLP/CNN 不作稻草人；不因结果删模型。
+- 同一候选/特征/划分/调参预算/3 seeds；每个模型按事前写进 PREREG 的候选超参网格调参（防因作者对 MLP/CNN 更熟而只细调 NN、给传统模型默认参数的稻草人偏差）；不因结果删模型。Python 基准保留上表全部经典名册与 CNN 单列；若正文报告产品回流模型，事前声明的 C++ 零依赖部署白名单（见 [研究计划](printed_digits_plan.md) §0.1）与实际移植模型单独标注，不拿未移植模型充当 C++ 实测延迟。
 
 ### 4.2 Features & calibration
 
-- 原始归一化画布（16×24/24×32/32×48 对照）、HOG、template/prototype scores；上下文/几何特征仅拒认消融。
+- 灰度归一化画布 `gray_quant_l2_v1`（16×24，Track A 主线）与产品二值画布（B0 对照）、其它分辨率（24×32/32×48 对照）、HOG、template/prototype scores 特征消融；特征版本在 manifest 写明。上下文/几何特征仅拒认/候选层消融，不与纯字形特征混报。
 - 自然池化（全部样本等权一起训）为默认；`source_group` 组平衡 `sample_weight` 加权与分源作预设消融；`source_group`/`source`/unit/P-V 仅作分层统计元数据（不进特征），按 unit 切分；附 Domain AUC 域判别检验与按 unit cluster bootstrap CI。
 - 概率与拒认：LR/MLP/RF/GBDT 概率；SVM/kNN 做 Platt/isotonic 或 decision-score 校准；`other` 类 + abstain 双闸；阈值在训练折选。
 
@@ -151,7 +151,7 @@
 
 ### 5.5 End-to-end & ablations
 
-- 字形/候选提升是否转为 note/小节/计数/印刷号收益；条件/阈值敏感性；失败案例分析；计算/体积/训练成本。
+- 字形/候选提升是否转为 note/小节/计数/印刷号收益；**因 `tab_note_f1`/`gp7_truth.py` 不透传 `dead`/`Muted`，端到端另报基于原始 truth `dead`/GPIF `Muted` 的独立 X precision/recall 评分**；条件/阈值敏感性；失败案例分析；同 runtime 计算/体积/训练成本。
 
 ## 6. Discussion（约 0.5–0.75 页）
 

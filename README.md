@@ -19,6 +19,7 @@ AIAOMR 的研究与离线训练仓库，与产品仓 [AIAOMR](https://github.com
 - **状态**：标签为首轮人工结果，**尚未二审**；2026-12-31 修正了 6 条由逐像素重复冲突暴露的 train 标签，并改为从逐字灰度导出（`gray/`）生成 `clean`/`dedup`。灰度保留了页面噪声与抗锯齿，精确重复大幅减少：`clean` 中 P 留出与训练 P 仅 8 行 / 7 张精确重合，`dedup` 为每张唯一归一化图一行；两者都不是最终 benchmark。
 - **来源**：产品 commit `caf03306`（逐字灰度导出 schema v3）、manifest sha256 `ad8e05e0…`、labels sha256 `1f265f09…`、exe sha256 `1a3091fd…`；不包含产品 dump、truth、V 帧或整页 assessment 原件。2026-12-31 版 `clean`/`dedup` 由 `gray/` 逐字灰度图归一化得到，`original/raw/` 保留二值 mask、gray 与 context。
 - **包内文档**：`original/README.md`、`clean/README.md`、`dedup/README.md`、`LICENSE` 与 `SHA256SUMS`；发布约定见 [发布、清洗与桶设计](docs/research/printed_digits_release_and_training_plan.md)。
+- **标签修订快照（2026-12-31，不改 Release 包）**：owner 规则定为 `4x` 的 `x` 按字形归 `X`，`other` 中 9 个确认的完整字母 `o` 移入排除（不当 `0` 也不当负样本）。Release `dataset-2026-12-31` 与 `clean`/`dedup` 保持原字节不变（`original` 的 `other` 含少量字母 o 等杂项、不可整池当负样本）；修订标签与排除清单见 [标签说明](tools/training/printed_digits/labels/README.md)。
 
 ## 仓库内容
 
@@ -39,7 +40,9 @@ data/                            # 数据说明（内部语料与缓存不入库
 - [printed_digits 任务 README](tools/training/printed_digits/README.md) — 数据管线、审阅工具、发布脚本
 - [首轮标签说明](tools/training/printed_digits/labels/README.md) — 类别口径与标签字段
 - [数据集审计](docs/research/printed_digits_dataset_audit.md) — 源数据盘点、候选修复与清洗依据
-- [发布与训练计划](docs/research/printed_digits_release_and_training_plan.md) — 桶设计、split、文献依据与发布格式
+- [发布与训练计划](docs/research/printed_digits_release_and_training_plan.md) — 桶设计、split、文献依据与发布格式（含 2026-12-31 晚规则修订）
+- [研究计划](docs/research/printed_digits_plan.md) §0.1 与 [执行者学习路线](docs/research/printed_digits_learning_route.md) — Track A 装车 / Track B 论文双轨路线与模型原理学习路线
+- [B0 单字基线统计报告](docs/research/printed_digits_b0_report_20270101.md) — 产品固定软模板与训练集类均值原型的实测 B0 指标与口径说明
 - [产品契约](docs/contracts/product-research.md) — 导出 schema、候选来源与训练/部署边界
 
 ## 快速开始
@@ -66,12 +69,14 @@ python -m venv .venv
 
 候选/几何逻辑只在产品实现；研究仓不重写候选生成。
 
-## 当前进度（2026-12-31）
+## 当前状态（2027-01-01）
 
-- 首轮人工清洗完成：35,598 个候选全部有确定归类（35,011 条标签 + 587 条排除）；`other` 为独立研究池，数字残片单列，均不入 `clean` 训练集。
-- 发布包已生成并发布：`original/`（完整首轮池，含逐字灰度）+ `clean/`（11 类，按 unit 固定 train/test/external，由灰度图归一化）+ `dedup/`（每张唯一归一化图像一行）；已修复 6 条逐像素冲突标签，并以灰度导出重建 release。`extract.py` 兼容 schema v2/v3。
-- 尚未完成：truth 网格审计与 X 真值对齐、测试集二审、`PREREG.md`、训练 harness 与模型；因此当前数据可训练，但不应被当作最终 benchmark。
-- 产品仓 `origin` 已同步；`hust` 镜像仍落后。
+- 当前标签固定文件：[labels/current.jsonl](tools/training/printed_digits/labels/current.jsonl)（**35,001** 条标签：正类 **28,976** 含 `X` **616**、`other` **5,927**、`digit_fragment` **98**）与 [labels/exclusions.jsonl](tools/training/printed_digits/labels/exclusions.jsonl)（**597** 条非数字排除）；合计 35,598 全覆盖候选池，拍号排除 0。规则与同步命令见 [labels/README.md](tools/training/printed_digits/labels/README.md)。
+- 当前执行计划：[docs/plan/current.md](docs/plan/current.md)（Track A 识别层先行；历史日期计划与报告归档在 [docs/research/](docs/research/README.md)）。
+- 对应本地灰度视图：`build/tmp/training/printed_digits/release_reviewed/current/printed-digits/`（`clean/` 与 `dedup/`，数据版本 `9536c60f7355`，不入 git）。
+- 已发布 GitHub Release `dataset-2026-12-31` 与本地 `build/tmp/training/printed_digits/release/printed-digits/` **原样不改**（`SHA256SUMS` 32/32 校验一致）；历史日期标签快照保留作里程碑。
+- 标签为单人标注 + owner 规则修订口径（非独立双标注二审）；用于论文/benchmark 时如实披露。
+- 尚未完成：truth 网格审计与 X 真值对齐、`PREREG-deploy.md`、训练 harness 与模型。
 
 ## 许可
 
