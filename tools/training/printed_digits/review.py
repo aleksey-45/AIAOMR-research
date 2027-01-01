@@ -67,6 +67,8 @@ LABEL_DIRS = tuple(TARGET_CLASS_ORDER) + ("other", "digit_fragment")
 LABEL_DISPLAY_NAMES = {"digit_fragment": "数字残片"}
 SPECIAL_DIRS = ("deferred", "excluded_timesig", "excluded_nondigit")
 PLACEMENT_DIRS = LABEL_DIRS + SPECIAL_DIRS
+MANUAL_MOVE_TARGETS = LABEL_DIRS + ("deferred", "excluded_nondigit")
+CONFIRMED_BROWSE_DIRS = LABEL_DIRS + ("excluded_nondigit",)
 INBOX_DIR = "inbox"
 STATE_DIR = "state"
 CONTEXT_DIR = "contexts"
@@ -1548,6 +1550,44 @@ class ReviewState:
                 "batch_id": (self.suggestions.get(cid) or {}).get("batch_id", ""),
             }
 
+    def find(self, query: str, limit: int = 50) -> dict[str, Any]:
+        """按 candidate_id 子串检索候选，供复核页直接定位到单图改标。"""
+        q = query.strip().lower()
+        if not q:
+            raise ReviewError("find 需要非空 q")
+        if limit < 1 or limit > 200:
+            raise ReviewError(f"find limit 必须在 1..200: {limit}")
+        with self.lock:
+            matched: list[dict[str, Any]] = []
+            for cid, rec in self.records_by_id.items():
+                if q not in cid.lower():
+                    continue
+                zone = self.scan.placements.get(cid, "")
+                matched.append(
+                    {
+                        "candidate_id": cid,
+                        "source": rec["source"],
+                        "unit_key": rec["unit_key"],
+                        "zone": zone,
+                        "initial_label": zone,
+                        "image_url": "/api/image?cid=" + quote(cid, safe=""),
+                        "context_url": (
+                            "/api/context?cid=" + quote(cid, safe="")
+                            if (self.root / CONTEXT_DIR / candidate_filename(rec)).is_file()
+                            else ""
+                        ),
+                    }
+                )
+
+            def _rank(it: dict[str, Any]) -> tuple[int, int, int, str]:
+                low = it["candidate_id"].lower()
+                exact = 0 if low == q else 1
+                in_local = 0 if q in low.split(":")[-1] else 1
+                return (exact, in_local, len(low), it["candidate_id"])
+
+            matched.sort(key=_rank)
+            return {"query": query, "total": len(matched), "items": matched[:limit]}
+
     def image_path(self, cid: str) -> Path:
         with self.lock:
             rel = self.scan.paths.get(cid)
@@ -1646,7 +1686,7 @@ class ReviewState:
                     "items": items,
                 }
             if kind == "confirmed":
-                if label not in LABEL_DIRS:
+                if label not in CONFIRMED_BROWSE_DIRS:
                     raise ReviewError(f"confirmed 矩阵的 label 非法: {label!r}")
                 cids = [
                     cid
@@ -1699,7 +1739,7 @@ class ReviewState:
     def matrix_relabel(self, cid: str, target: str) -> dict[str, Any]:
         """矩阵里把某个异样项改为目标标签（立即成为已确认标签）。"""
         with self.lock:
-            if target != "deferred" and target not in LABEL_DIRS:
+            if target not in MANUAL_MOVE_TARGETS:
                 raise ReviewError(f"非法目标标签: {target!r}")
             return self.move(cid, target, origin="matrix", method="matrix_relabel")
 
@@ -1741,7 +1781,7 @@ class ReviewState:
         rec = self.records_by_id.get(cid)
         if rec is None:
             raise ReviewError(f"未知 candidate_id: {cid}")
-        if target not in LABEL_DIRS and target != "deferred":
+        if target not in MANUAL_MOVE_TARGETS:
             raise ReviewError(f"非法目标文件夹: {target!r}")
         if cid in self.exclusions:
             raise ReviewError("拍号排除候选必须留在 excluded_timesig/，不接受改标")
@@ -1921,6 +1961,13 @@ class ReviewRequestHandler(BaseHTTPRequestHandler):
             elif parsed.path == "/api/item":
                 cid = query.get("cid", [""])[0]
                 self._send_json(200, self.state.item(cid))
+            elif parsed.path == "/api/find":
+                q = query.get("q", [""])[0]
+                try:
+                    limit = int(query.get("limit", ["50"])[0])
+                except ValueError as exc:
+                    raise ReviewError("find limit 必须是整数") from exc
+                self._send_json(200, self.state.find(q, limit))
             elif parsed.path == "/api/image":
                 cid = query.get("cid", [""])[0]
                 self._send(200, self.state.image_path(cid).read_bytes(), "image/png", "public, max-age=86400")

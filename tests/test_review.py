@@ -816,3 +816,68 @@ def test_triage_scores_drive_other_and_pending_order(tmp_path: Path) -> None:
     pend = state.matrix("pending", "7")
     assert [i["candidate_id"] for i in pend["items"]] == [pending[1], pending[0]]
     assert pend["items"][0]["triage"]["d_pos"] == 5
+
+def test_matrix_move_and_browse_excluded_nondigit_roundtrip(tmp_path: Path) -> None:
+    root, by_id, _manifest, _exclusions = _prepare(tmp_path)
+    rec = by_id["P/bass/u1:pm_p1_x5_y6_w6_h10"]
+    cid = rec["candidate_id"]
+    state = review.ReviewState(root)
+
+    res = state.matrix_relabel(cid, "excluded_nondigit")
+    assert res["ok"] is True and res["changed"] is True
+    assert (root / "excluded_nondigit" / _fname(rec)).is_file()
+    assert state.overview()["excluded_nondigit"] == 1
+
+    m = state.matrix("confirmed", "excluded_nondigit")
+    assert m["total"] == 1 and m["items"][0]["candidate_id"] == cid
+    assert m["items"][0]["zone"] == "excluded_nondigit"
+
+    back = state.matrix_relabel(cid, "0")
+    assert back["changed"] is True
+    assert state.matrix("confirmed", "excluded_nondigit")["total"] == 0
+    assert state.matrix("confirmed", "0")["total"] == 1
+    undone = state.undo()
+    assert undone["item"]["zone"] == "excluded_nondigit"
+    assert state.matrix("confirmed", "excluded_nondigit")["total"] == 1
+
+    with pytest.raises(review.ReviewError, match="非法目标"):
+        state.matrix_relabel(cid, "excluded_timesig")
+
+
+def test_find_candidate_api_and_http(tmp_path: Path) -> None:
+    root, by_id, _manifest, _exclusions = _prepare(tmp_path)
+    state = review.ReviewState(root)
+    cid = by_id["P/bass/u1:pm_p1_x5_y6_w6_h10"]["candidate_id"]
+
+    exact = state.find(cid)
+    assert exact["total"] == 1 and exact["items"][0]["candidate_id"] == cid
+    assert exact["items"][0]["image_url"] and exact["items"][0]["context_url"]
+
+    partial = state.find("pm_p1_x5")
+    assert partial["total"] == 1 and partial["items"][0]["candidate_id"] == cid
+
+    with pytest.raises(review.ReviewError):
+        state.find("   ")
+    with pytest.raises(review.ReviewError):
+        state.find("pm_p1", limit=0)
+
+    server, _state = review.create_review_server(root, port=0)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{port}"
+    try:
+        q = urllib.parse.quote("pm_p1_x5", safe="")
+        with urllib.request.urlopen(base + "/api/find?q=" + q) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        assert data["total"] == 1 and data["items"][0]["candidate_id"] == cid
+
+        with urllib.request.urlopen(
+            base + "/api/matrix?kind=confirmed&label=excluded_nondigit"
+        ) as resp:
+            m = json.loads(resp.read().decode("utf-8"))
+        assert m["kind"] == "confirmed" and m["total"] == 0
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
