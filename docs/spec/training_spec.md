@@ -27,7 +27,7 @@
 ## 3. 数据与切分
 
 - **候选来源**：只从产品层内同一条候选管线的显式只读导出获取（印刷数字统一开关 `--dump-training-glyphs` 同时导出 `source_group="tab"` 与非 TAB 宽版五细源 `source_group="non_tab"` 候选），不在研究仓 Python 重写候选分割/几何。导出物不含 truth、不含产品预测标签。
-- **标签来源**：标签来自冻结的人工标签快照（含单人标注 + owner 规则修订快照，标注口径与复核范围在 PREREG/README 如实披露）或经核验的 truth 对齐；**禁止用模型预测当标签，也禁止根据测试集上的模型预测去修改测试标签**；对齐歧义/破损样本按规则分流（残缺数字字形标 `digit_fragment`（数字残片）单独计数，不设 `uncertain`，不进正类也不进负样本）；每样本带来源 id 与标签记录。注意当前产品 `expected/measure.json` 未透传 `dead`/`Muted`：任何涉及 X 的 truth 对齐或端到端 X 评分必须读取原始 truth 的 `dead`（JSON）或 `Muted` 属性（GPIF）。印刷数字训练标签可直接采用已冻结人工快照（当前 `labels/reviewed_20261231.jsonl`），不要求全量 truth 对齐完成才可启动 pilot；正式终验与论文主表必须绑定已冻结标签哈希。
+- **标签来源**：标签来自人工复核后的固定标签文件（印刷数字为 `labels/current.jsonl`，标注口径与复核范围在 README 如实披露）或经核验的 truth 对齐；**禁止用模型预测当标签，也禁止根据测试集上的模型预测去修改测试标签**；对齐歧义/破损样本按规则分流（残缺数字字形标 `digit_fragment`（数字残片）单独计数，不设 `uncertain`，不进正类也不进负样本）；每样本带来源 id 与标签记录。注意当前产品 `expected/measure.json` 未透传 `dead`/`Muted`：任何涉及 X 的 truth 对齐或端到端 X 评分必须读取原始 truth 的 `dead`（JSON）或 `Muted` 属性（GPIF）。印刷数字训练标签直接采用固定工作标签 `labels/current.jsonl`（历史版本查 Git 历史或 Release，不另存日期副本），不要求全量 truth 对齐完成才可启动 pilot；正式终验与论文主表记录所用标签内容哈希。
 - **按 unit/page 分组**：永久保留 holdout；同一 unit 的不同来源（`tab` 与 `non_tab`）、所有 acquisition 版本必须在同一 split（绝不按 `source_group` 拆 train/test），`source_group` 只用于组内分层统计与训练折内组平衡权重；assessment 语料如参与训练必须显式划出 train/val/test，不能既训练又在全量上宣称泛化。多任务共用 holdout 规则。
 - V 类本地语料不入库；可作外部测试或经声明的训练输入，manifest 注明是否使用。字体/外部数据只记来源与哈希。
 - 负样本/拒认类：只用真实候选分布中形状可分的样本；上下文（原尺寸/面积/宽高/位置/并块/弦线）可拒的负样本不交给分类器；不得把难正样本标为负。**对 0–9 + X 印刷数字任务：拍号排除（不进类别/训练）；X 是正类（第 11 类），不进 `other` 负类；视觉叉形字形（如 `4x` 中的 `x`）在 11 类分类器内按字形归 `X`，是否作为音乐闷音由产品上下文门决定**。其它形似数字的字母（如英文单词中的字母 `o` 相对 `0`）既不作 `0` 正样本也不当 `other` 负样本，统一进排除项（`excluded_nondigit`）。其它任务排除某符号时按其任务 README 执行。
@@ -52,7 +52,7 @@
 ## 6. 生命周期与收尾
 
 1. **立项与口径锁定**：写 `tools/training/<task>/README.md`，确认任务范围、类别顺序（印刷数字为 `0–9 + X`）、数据来源和验收指标（未定不训练）。
-2. **全量候选提取与首轮标签（已完成）**：36 个正式单元只读候选导出与首轮人工清洗已完成并发布首轮 Release；2026-12-31 owner 规则修订后冻结 `labels/reviewed_20261231.jsonl` 与 `excluded_nondigit_20261231.jsonl`；2027-01-01 owner 审核台复核改标 17 处后当前推荐快照更新为 `labels/reviewed_20270101.jsonl` 与 `labels/excluded_nondigit_20270101.jsonl`（配套本地灰度视图与哈希见 [labels/README.md](../../tools/training/printed_digits/labels/README.md)），沿用同一 unit 划分（`test` 标签 0 改动）。
+2. **全量候选提取与首轮标签（已完成）**：36 个正式单元只读候选导出与首轮人工清洗已完成并发布首轮 Release；2026-12-31 owner 规则修订后后续标签修订统一覆盖更新到固定 `labels/current.jsonl`（历史修订记录由 Git 提交历史保存，配套本地灰度视图说明见 [labels/README.md](../../tools/training/printed_digits/labels/README.md)）。
 3. **分级 PREREG 与内层 pilot（Track A 先行）**：Track A 先冻结精简 `PREREG-deploy.md`（内层指标、白名单网格、阈值规则、终验准入门与停止规则）与干净 B0 基线 commit；调参与消融只在训练单元内层分组 CV 进行，所有离线批跑默认只在内层 CV 上进行，不读取 `test`/`external`。Track B 正式论文实验前另冻结完整 `PREREG.md`（完整名册调参预算、整页退化参数、拒认负样本规则与主端点）。
 4. **终验、回流与论文矩阵**：Track A 模型/超参/阈值冻结后固定 `test`/`external` 各跑一次终验 → 导出选中模型权重+manifest 并回流 C++ 做独立 truth（补 `dead`/`Muted` X 评分）端到端 A/B；Track B 随后补齐经典 9 行与 CNN 全名册公平对比、整页退化、校准拒认与 hard negatives 实验。
 5. 回流产品 C++ 接入并保留旧路径做 A/B；端到端与性能验证；通过后按规范清理被替代的旧路径并同步 spec/registry/架构/计划（历史归档正文不改写）。

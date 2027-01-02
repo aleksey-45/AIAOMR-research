@@ -18,7 +18,7 @@ AIAOMR 的研究与离线训练仓库，与产品仓 [AIAOMR](https://github.com
 - **许可**：数据与标签按 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) 提供，与 MNIST 的协议相同；代码为 Apache-2.0。
 - **状态**：标签为首轮人工结果，**尚未二审**；2026-12-31 修正了 6 条由逐像素重复冲突暴露的 train 标签，并改为从逐字灰度导出（`gray/`）生成 `clean`/`dedup`。灰度保留了页面噪声与抗锯齿，精确重复大幅减少：`clean` 中 P 留出与训练 P 仅 8 行 / 7 张精确重合，`dedup` 为每张唯一归一化图一行；两者都不是最终 benchmark。
 - **来源**：产品 commit `caf03306`（逐字灰度导出 schema v3）、manifest sha256 `ad8e05e0…`、labels sha256 `1f265f09…`、exe sha256 `1a3091fd…`；不包含产品 dump、truth、V 帧或整页 assessment 原件。2026-12-31 版 `clean`/`dedup` 由 `gray/` 逐字灰度图归一化得到，`original/raw/` 保留二值 mask、gray 与 context。
-- **包内文档**：`original/README.md`、`clean/README.md`、`dedup/README.md`、`LICENSE` 与 `SHA256SUMS`；发布约定见 [发布、清洗与桶设计](docs/research/printed_digits_release_and_training_plan.md)。
+- **包内文档**：`original/README.md`、`clean/README.md`、`dedup/README.md`、`LICENSE` 与 `SHA256SUMS`；当前标签与训练口径见 [任务 README](tools/training/printed_digits/README.md)。
 - **标签修订快照（2026-12-31，不改 Release 包）**：owner 规则定为 `4x` 的 `x` 按字形归 `X`，`other` 中 9 个确认的完整字母 `o` 移入排除（不当 `0` 也不当负样本）。Release `dataset-2026-12-31` 与 `clean`/`dedup` 保持原字节不变（`original` 的 `other` 含少量字母 o 等杂项、不可整池当负样本）；修订标签与排除清单见 [标签说明](tools/training/printed_digits/labels/README.md)。
 
 ## 仓库内容
@@ -27,8 +27,10 @@ AIAOMR 的研究与离线训练仓库，与产品仓 [AIAOMR](https://github.com
 docs/
   spec/training_spec.md          # 离线训练共同规范
   contracts/product-research.md  # 产品 ↔ 研究最小契约
-  research/                      # 研究计划、数据审计与文献笔记
-tools/training/printed_digits/   # 印刷数字提取、审阅、标签与发布工具
+  plan/                          # 当前执行计划（按日期命名）
+  research/                      # 研究报告、审计与历史研究笔记（索引见 README）
+tools/training/printed_digits/   # 数据提取、标签审阅、发布工具与现行标签
+experiments/printed_digits/    # 模型与训练实验基建（神经网络代码放这里，不放 tools/）
 tests/                           # pytest 行为测试
 literature/                      # 论文清单（PDF 本地忽略）
 data/                            # 数据说明（内部语料与缓存不入库）
@@ -40,8 +42,7 @@ data/                            # 数据说明（内部语料与缓存不入库
 - [printed_digits 任务 README](tools/training/printed_digits/README.md) — 数据管线、审阅工具、发布脚本
 - [首轮标签说明](tools/training/printed_digits/labels/README.md) — 类别口径与标签字段
 - [数据集审计](docs/research/printed_digits_dataset_audit.md) — 源数据盘点、候选修复与清洗依据
-- [发布与训练计划](docs/research/printed_digits_release_and_training_plan.md) — 桶设计、split、文献依据与发布格式（含 2026-12-31 晚规则修订）
-- [研究计划](docs/research/printed_digits_plan.md) §0.1 与 [执行者学习路线](docs/research/printed_digits_learning_route.md) — Track A 装车 / Track B 论文双轨路线与模型原理学习路线
+- [当前执行计划](docs/plan/20270102_printed_digits_recognizer_plan.md) — Track A 识别层路线、模型结构与对比指标
 - [B0 单字基线统计报告](docs/research/printed_digits_b0_report_20270101.md) — 产品固定软模板与训练集类均值原型的实测 B0 指标与口径说明
 - [产品契约](docs/contracts/product-research.md) — 导出 schema、候选来源与训练/部署边界
 
@@ -72,7 +73,7 @@ python -m venv .venv
 ## 当前状态（2027-01-01）
 
 - 当前标签固定文件：[labels/current.jsonl](tools/training/printed_digits/labels/current.jsonl)（**35,001** 条标签：正类 **28,976** 含 `X` **616**、`other` **5,927**、`digit_fragment` **98**）与 [labels/exclusions.jsonl](tools/training/printed_digits/labels/exclusions.jsonl)（**597** 条非数字排除）；合计 35,598 全覆盖候选池，拍号排除 0。规则与同步命令见 [labels/README.md](tools/training/printed_digits/labels/README.md)。
-- 当前执行计划：[docs/plan/current.md](docs/plan/current.md)（Track A 识别层先行；历史日期计划与报告归档在 [docs/research/](docs/research/README.md)）。
+- 当前执行计划：[docs/plan/20270102_printed_digits_recognizer_plan.md](docs/plan/20270102_printed_digits_recognizer_plan.md)（Track A 识别层先行，按日期命名计划；研究报告归档在 [docs/research/README.md](docs/research/README.md)）。
 - 对应本地灰度视图：`build/tmp/training/printed_digits/release_reviewed/current/printed-digits/`（`clean/` 与 `dedup/`，数据版本 `9536c60f7355`，不入 git）。
 - 已发布 GitHub Release `dataset-2026-12-31` 与本地 `build/tmp/training/printed_digits/release/printed-digits/` **原样不改**（`SHA256SUMS` 32/32 校验一致）；历史日期标签快照保留作里程碑。
 - 标签为单人标注 + owner 规则修订口径（非独立双标注二审）；用于论文/benchmark 时如实披露。
@@ -90,4 +91,4 @@ python -m venv .venv
 
 - 产品仓：<https://github.com/aleksey-45/AIAOMR>
 - 训练规范：[training_spec.md](docs/spec/training_spec.md)
-- 研究计划：[printed_digits_plan.md](docs/research/printed_digits_plan.md)、[staff_omr_plan.md](docs/research/staff_omr_plan.md)
+- 执行计划与规范：[当前计划](docs/plan/20270102_printed_digits_recognizer_plan.md)、[超参规范](docs/spec/printed_digits_hyperparams.md)

@@ -14,6 +14,7 @@
 
 ## 背景/相关
 
+- Cecilia 等：Layout-Inclusive OMR（2026，arXiv:2611.27465）——版面包容 OMR 文献；本地 `papers/cecilia_2026_layout_inclusive_omr_2611.27465.pdf`（第三方 PDF 只作本地阅读，不入库）。
 - Uchida, Ide, Iwana, Zhu：A Further Step to Perfect Accuracy by Training CNN with Larger Data，ICFHR 2016, pp. 405–410（DOI: 10.1109/ICFHR.2016.0082）。
 - Wicht & Hennebert：Mixed handwritten and printed digit recognition in Sudoku with Convolutional Deep Belief Network，ICDAR 2015, pp. 861–865（DOI: 10.1109/ICDAR.2015.7333884）。
 - Jabde 等：A systematic review of multilingual numeral recognition systems，Artificial Intelligence Review 2025, 58:106（DOI: 10.1007/s10462-025-11105-0）。

@@ -8,7 +8,7 @@
 - arXiv：`2611.27465v1`，2026-11-20 提交
 - DOI：<https://doi.org/10.48550/arXiv.2611.27465>
 - 许可：CC BY 4.0（arXiv 页面标注）
-- 本地 PDF：[`cecilia_2026_layout_inclusive_omr_2611.27465.pdf`](cecilia_2026_layout_inclusive_omr_2611.27465.pdf)（20 页，2,813,391 bytes）
+- 本地 PDF：[`cecilia_2026_layout_inclusive_omr_2611.27465.pdf`](../../../literature/papers/cecilia_2026_layout_inclusive_omr_2611.27465.pdf)（20 页，2,813,391 bytes）
 - SHA-256：`D163992A4E7AF29A27E892771691EADE00C87711BB4F68866351ADF2ADC4AADA`
 - 下载：<https://arxiv.org/pdf/2611.27465v1>（2026-12-26 归档）
 

@@ -15,5 +15,5 @@
 
 当前任务：
 
-- [printed_digits/README.md](printed_digits/README.md)（`0–9 + X` 统一任务；TAB + 宽版 non_tab 全量候选提取与上下文导出已实现；`review.py` 提供同标签矩阵批量复核工作区；`merge_units.py` 支持只提取新增单元并合并进现有数据集/工作区；首轮人工清洗与 owner 复核已完成，当前固定标签为 `labels/current.jsonl`（35,001 条标签，正类 28,976；`labels/exclusions.jsonl` 597 条非数字排除）；训练 harness 与 Track A 装车 pilot 为下一阶段（见 [docs/plan/current.md](../../docs/plan/current.md)））
-- staff OMR 研究（候选复核任务，计划见 [staff_omr_plan.md](../../docs/research/staff_omr_plan.md)；代码目录待建，建议 `tools/training/staff_verifier/` 并在动手时在此登记，复用 `tools/training/common/`）
+- [printed_digits/README.md](printed_digits/README.md)（`0–9 + X` 统一任务；TAB + 宽版 non_tab 全量候选提取与上下文导出已实现；`review.py` 提供同标签矩阵批量复核工作区；`merge_units.py` 支持只提取新增单元并合并进现有数据集/工作区；首轮人工清洗与 owner 复核已完成，当前固定标签为 `labels/current.jsonl`（35,001 条标签，正类 28,976；`labels/exclusions.jsonl` 597 条非数字排除）；训练 harness 与 Track A 装车 pilot 为下一阶段（见 [docs/plan/20270102_printed_digits_recognizer_plan.md](../../docs/plan/20270102_printed_digits_recognizer_plan.md)））
+- staff OMR 研究（候选复核任务，早期计划文档已清理，背景可查 Git 历史；代码目录待建，动手时在 `tools/training/` 下新建并在此登记）

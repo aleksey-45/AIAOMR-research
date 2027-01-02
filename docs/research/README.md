@@ -1,24 +1,13 @@
-# 研究材料索引（研究仓）
+# 研究材料索引（实验报告与数据审计）
 
-本目录放**研究计划、论文 outline、文献笔记**。产品侧的研究证据仍在产品仓 [`AIAOMR`](https://github.com/aleksey-45/AIAOMR) 的 `docs/research/`：
+**现行计划与规范不在这里**：执行计划看 [20270102 计划](../plan/20270102_printed_digits_recognizer_plan.md)（`docs/plan/README.md` 说明约定），规范看 [training_spec.md](../spec/training_spec.md)、[printed_digits_hyperparams.md](../spec/printed_digits_hyperparams.md) 与 [printed_digits_preprocessing_aug.md](../spec/printed_digits_preprocessing_aug.md)。
 
-- [omr_benchmark](https://github.com/aleksey-45/AIAOMR/tree/master/docs/research/omr_benchmark)：整页五方系统级基准；
-- [omr_case_studies](https://github.com/aleksey-45/AIAOMR/tree/master/docs/research/omr_case_studies)：dev-only 案例；
-- [figures/blsme](https://github.com/aleksey-45/AIAOMR/tree/master/docs/research/figures/blsme)：BLSME 字体/原型研究图；
-- `style_inventory.md`、`hollow_analysis.md`、`font_hollow_study.md`、`font_matrix_study.md`：与产品评估证据绑定的研究分析（暂留产品仓，由产品归档报告引用）。
+本目录只保留仍有证据价值的实测报告与数据审计：
 
-## 本仓研究
+- [printed_digits_b0_report_20270101.md](printed_digits_b0_report_20270101.md)：B0 模板基线单字指标实测报告（Python 镜像口径）。
+- [printed_digits_dataset_audit.md](printed_digits_dataset_audit.md)：候选与标签数据集审计（含早期 v1/v2 候选修复背景）。
+- [llm_omr/README.md](llm_omr/README.md)：通用/大模型 OMR 文献笔记与 kletka 计时记录索引；论文 PDF 放本地 `literature/papers/`（不入 git）。
 
-- [staff_omr_plan.md](staff_omr_plan.md) / [staff_omr_outline.md](staff_omr_outline.md)：Acquisition-Aware Staff Symbol Verification。
-- [printed_digits_plan.md](printed_digits_plan.md) / [printed_digits_outline.md](printed_digits_outline.md)：Acquisition-Aware Printed Digit Recognition（工作线 2）。
-- [llm_omr/](llm_omr/README.md)：通用/大模型 OMR 文献笔记。
+早期研究计划、outline、学习路线与旧发布计划已清理（原文完整保留在 Git 历史提交记录中，需要时 `git log` 找回）。
 
-## 训练
-
-- 所有离线训练任务规范：[docs/spec/training_spec.md](../spec/training_spec.md)
-- 训练代码：[tools/training/](../../tools/training/README.md)
-- 产品最小契约：[docs/contracts/product-research.md](../contracts/product-research.md)
-
-## 迁移说明
-
-2026-12-29 从产品仓迁入 staff/printed digits 计划与 outline、`training_spec.md`、`llm_omr/`。产品仓 `docs/research/` 保留被 README/归档报告引用的证据文件；后续若研究仓远端地址确定，可把交叉引用改为固定链接/或再迁证据。
+相关入口：[product-research.md](../contracts/product-research.md)（产品契约）、[任务 README](../../tools/training/printed_digits/README.md)。

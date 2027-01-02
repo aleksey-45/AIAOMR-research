@@ -2,10 +2,10 @@
 
 ## 当前固定标签文件（2027-01-01）
 
-- **标签**：[current.jsonl](current.jsonl)，**35,001** 条（正类 `0–9 + X` **28,976**，其中 `X` **616**；`other` **5,927**；`digit_fragment` **98**）；sha256 `9536c60f73558a550faaa6ef379a30982ccfeab4ecc2399503f03d1371d64bc4`（数据版本短标识 `9536c60f7355`）。
+- **标签**：[current.jsonl](current.jsonl)，**35,001** 条（正类 `0–9 + X` **28,976**，其中 `X` **616**；`other` **5,927**；`digit_fragment` **98**）；sha256 `a32e7674d0fc2bbcc8977b27a3600ca27cb0f929ce1ee29affae2cb8fbb909e9`（数据版本短标识 `a32e7674d0fc`）。
 - **非数字排除**：[exclusions.jsonl](exclusions.jsonl)，**597** 条（`letter_o_in_text` 20、`pending1_not_near_measure` 576、`manual_nondigit_exclusion` 1）；sha256 `face4afab57471183a3179b1a2dfbbd7d76745e6ca39bd7515cc5a47d6f7b207`。
 - 35,001 + 597 = 35,598，恰好无重叠全覆盖候选池；拍号排除 0、`deferred`/未标注 0。
-- 逐类计数（35,001 条）：0=2,155、1=4,825、2=2,667、3=3,483、4=2,203、5=4,600、6=2,617、7=2,639、8=1,998、9=1,173、X=616、`other`=5,927、`digit_fragment`=98。
+- 逐类计数（35,001 条）：0=2,155、1=4,825、2=2,667、3=3,482、4=2,203、5=4,601、6=2,617、7=2,639、8=1,998、9=1,173、X=616、`other`=5,927、`digit_fragment`=98。
 - 标签行不再写逐行 `manifest_sha256`（旧日期快照仍带该字段，向后兼容）。历史交给 Git，不再手工堆日期文件。
 
 ## 标签规则（owner 定版，不得再改）
@@ -29,12 +29,8 @@
 3. 同步前会 fail-loud 拒绝 `deferred`/未标注残留、与排除清单重叠、非法标签；服务未运行时加 `--offline`，刚手动保存过可加 `--no-sync`。
 4. 仅在 owner 明确要求归档时加 `--archive-tag <YYYYMMDD>` 另存 `reviewed_<tag>.jsonl` / `excluded_nondigit_<tag>.jsonl` / `reviewed_<tag>.report.json`。
 
-## 历史快照（冻结保留，不改不删）
+## 历史标签去哪查
 
-- `first_pass_20261230.jsonl`、`first_pass_20261230_v2.jsonl`（首轮两版）
-- `reviewed_20261231.jsonl` 与 `reviewed_20261231.report.json`（规则修订）
-- `reviewed_20270101.jsonl`、`reviewed_20270101.report.json`、`reviewed_20270101.changes.jsonl`（owner 首轮复核）
-- `reviewed_20270101_v2.jsonl`、`reviewed_20270101_v2.report.json`、`reviewed_20270101_v2.changes.jsonl`（owner 二轮复核；`current.jsonl` 首版即由此复制，仅去掉 `manifest_sha256`）
-- `excluded_nondigit_20270101.jsonl`、`excluded_nondigit_20270101_v2.jsonl`（及 [../excluded_nondigit_20261231.jsonl](../excluded_nondigit_20261231.jsonl)、[../nondigit_exclusions_20261230_v2.jsonl](../nondigit_exclusions_20261230_v2.jsonl) 等首轮排除清单）
-- 已发布 GitHub Release `dataset-2026-12-31` 与本地 `build/tmp/training/printed_digits/release/printed-digits/` 原样冻结（`SHA256SUMS` 32/32 一致），不重发、不改写。
+- 工作树只保留 `current.jsonl` 与 `exclusions.jsonl`，不再存放历史日期快照副本；旧日期快照需要时查 Git 历史提交或已发布 Release `dataset-2026-12-31`。
+- 本地冻结 `build/tmp/training/printed_digits/release/printed-digits/` 与线上 Release 原样不改（`SHA256SUMS` 32/32 一致）。
 - 首轮数据审计与迁移背景见 [../../../../docs/research/printed_digits_dataset_audit.md](../../../../docs/research/printed_digits_dataset_audit.md)。

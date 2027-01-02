@@ -1,6 +1,6 @@
 # 印刷数字 B0 单字基线统计报告（2027-01-01）
 
-状态：已实跑生成（基线统计报告，非 PREREG 正式主表）。对应计划 [printed_digits_plan.md](printed_digits_plan.md) Track A 的 B0 基线。
+状态：已实跑生成（基线统计报告，非 PREREG 正式主表）。对应早期 Track A 的 B0 基线（早期计划文档已清理，见 Git 历史；当前执行计划见 `docs/plan/`）。
 
 - 计算脚本：[b0_stats.py](../../tools/training/printed_digits/b0_stats.py)；单元测试：[test_b0_stats.py](../../tests/test_b0_stats.py)（6 项行为测试全过）。
 - 机器可读全量结果（逐 unit、逐细源、完整混淆矩阵）与 PNG 在本地 `build/tmp/training/printed_digits/b0_stats/`（已 git 忽略）；`report.json` sha256 为 `bace773e2c1922544610a6896b0d265f5e552e4c801a926e6f34158d2e9d1ba2`。

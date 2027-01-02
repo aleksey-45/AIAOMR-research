@@ -7,7 +7,7 @@ With no arguments it checks the live docs list below. Checks:
 1. Fenced code blocks are balanced and every opening fence has a language tag.
 2. Relative Markdown links point to an existing regular file (directory links fail).
    http(s), mailto and pure-anchor links are ignored.
-3. Bracketed placeholders such as [TBD] are intentionally ignored (archived plans keep them).
+3. Square-bracketed plain text that is not a Markdown link target is ignored.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ DEFAULT_DOCS = (
     "AGENTS.md",
     "README.md",
     "docs/plan/README.md",
-    "docs/plan/current.md",
+    "docs/plan/20270102_printed_digits_recognizer_plan.md",
     "tools/training/printed_digits/README.md",
     "tools/training/printed_digits/labels/README.md",
 )
